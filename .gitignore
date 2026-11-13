@@ -1,0 +1,27 @@
+# Rust / Cargo build artifacts (can easily reach several gigabytes)
+/target/
+**/*.rs.bk
+*.pdb
+
+# SQLite database files (including WAL mode temporary files)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Uploaded user file blobs & local storage folders
+/uploads/
+/storage/
+/data/
+*.bin
+
+# Environment variables & secrets (session keys, admin passwords, ports)
+.env
+.env.*
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
