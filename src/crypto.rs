@@ -1,0 +1,155 @@
+use aes_gcm::{
+    aead::{Aead, KeyInit},
+    Aes256Gcm, Nonce,
+};
+use argon2::{
+    password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
+    Argon2,
+};
+use rand::Rng;
+use sha2::{Digest, Sha256};
+
+/// Blocked file extensions & dangerous magic-byte MIME types
+const BLOCKED_EXTENSIONS: &[&str] = &[
+    "exe", "dll", "bat", "cmd", "ps1", "vbs", "js", "jse", "wsf", "scr", "msi", "com", "lnk",
+];
+
+const BLOCKED_MIMES: &[&str] = &[
+    "application/vnd.microsoft.portable-executable",
+    "application/x-msdownload",
+    "application/x-executable",
+    "application/x-dosexec",
+    "application/x-msi",
+    "application/x-elf",
+];
+/// Verifies file extension + magic bytes and returns the detected MIME type.
+pub fn inspect_file(filename: &str, data: &[u8]) -> Result<String, String> {
+    if data.is_empty() {
+        return Err("Empty files are not allowed".to_string());
+    }
+
+    // 1. Check file extension blacklist
+    if let Some(ext) = filename.rsplit('.').next() {
+        let ext_lower = ext.to_lowercase();
+        if filename.contains('.') && BLOCKED_EXTENSIONS.contains(&ext_lower.as_str()) {
+            return Err(format!("Blocked dangerous file extension: .{}", ext_lower));
+        }
+    }
+
+    // 2. Explicit raw magic-byte checks for truncated/crafted Windows executables & .lnk shortcuts
+    if data.starts_with(b"MZ")
+        || data.starts_with(b"\x7fELF")
+        || data.starts_with(b"\x4c\x00\x00\x00\x01\x14\x02\x00")
+    {
+        return Err("Blocked executable or shortcut signature detected".to_string());
+    }
+
+    // 3. Inspect full magic bytes via `infer`
+    let detected_mime = match infer::get(data) {
+        Some(kind) => kind.mime_type().to_string(),
+        None => {
+            if std::str::from_utf8(data).is_ok() {
+                "text/plain".to_string()
+            } else {
+                "application/octet-stream".to_string()
+            }
+        }
+    };
+
+    if BLOCKED_MIMES.contains(&detected_mime.as_str()) {
+        return Err(format!("Blocked executable signature detected ({})", detected_mime));
+    }
+
+    Ok(detected_mime)
+}
+/// Computes lowercase SHA-256 hex digest of raw bytes.
+pub fn sha256_hex(data: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    hex::encode(hasher.finalize())
+}
+
+/// Encrypts plaintext bytes using AES-256-GCM and a fresh 96-bit random nonce.
+/// Returns (ciphertext, nonce_hex).
+pub fn encrypt_bytes(plaintext: &[u8], master_key: &[u8; 32]) -> Result<(Vec<u8>, String), String> {
+    let cipher = Aes256Gcm::new(master_key.into());
+
+    let mut nonce_bytes = [0u8; 12];
+    rand::rng().fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
+
+    let ciphertext = cipher
+        .encrypt(&nonce, plaintext)
+        .map_err(|_| "AES-256-GCM encryption failed".to_string())?;
+
+    Ok((ciphertext, hex::encode(nonce_bytes)))
+}
+
+/// Decrypts ciphertext bytes using AES-256-GCM and verifies the authentication tag.
+pub fn decrypt_bytes(
+    ciphertext: &[u8],
+    nonce_hex: &str,
+    master_key: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    let nonce_vec = hex::decode(nonce_hex).map_err(|_| "Invalid nonce hex".to_string())?;
+    let nonce_bytes: [u8; 12] = nonce_vec
+        .try_into()
+        .map_err(|_| "Invalid nonce length (expected 12 bytes)".to_string())?;
+
+    let cipher = Aes256Gcm::new(master_key.into());
+    let nonce = Nonce::from(nonce_bytes);
+
+    cipher
+        .decrypt(&nonce, ciphertext)
+        .map_err(|_| "Decryption failed: corrupted blob or wrong key".to_string())
+}
+
+/// Hashes a per-transfer PIN/password with Argon2id (auto-generates random salt).
+pub fn hash_pin(pin: &str) -> Result<String, String> {
+    let hash = Argon2::default()
+        .hash_password(pin.as_bytes())
+        .map_err(|_| "Failed to hash PIN".to_string())?;
+
+    Ok(hash.to_string())
+}
+
+/// Verifies a candidate PIN against an Argon2id PHC hash string.
+pub fn verify_pin(pin: &str, stored_hash: &str) -> bool {
+    let Ok(parsed) = PasswordHash::new(stored_hash) else {
+        return false;
+    };
+    Argon2::default()
+        .verify_password(pin.as_bytes(), &parsed)
+        .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_encrypt_decrypt_roundtrip() {
+        let key = [0x42u8; 32];
+        let secret = b"Confidential military unit readiness report";
+
+        let (encrypted, nonce_hex) = encrypt_bytes(secret, &key).unwrap();
+        assert_ne!(encrypted, secret);
+
+        let decrypted = decrypt_bytes(&encrypted, &nonce_hex, &key).unwrap();
+        assert_eq!(decrypted, secret);
+    }
+
+    #[test]
+    fn test_magic_byte_blocks_disguised_exe() {
+        let fake_pdf = b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff";
+        let res = inspect_file("report.pdf", fake_pdf);
+        assert!(res.is_err(), "Must block EXE magic bytes even if renamed to .pdf");
+    }
+
+    #[test]
+    fn test_pin_hash_and_verify() {
+        let hashed = hash_pin("4920").unwrap();
+        assert!(verify_pin("4920", &hashed));
+        assert!(!verify_pin("0000", &hashed));
+    }
+}
