@@ -21,14 +21,13 @@ pub struct AppState {
 }
 
 pub fn load_master_key() -> [u8; 32] {
-    if let Ok(hex_key) = std::env::var("FILEDROP_MASTER_KEY") {
-        if let Ok(bytes) = hex::decode(hex_key.trim()) {
-            if bytes.len() == 32 {
-                let mut arr = [0u8; 32];
-                arr.copy_from_slice(&bytes);
-                return arr;
-            }
-        }
+    if let Ok(hex_key) = std::env::var("FILEDROP_MASTER_KEY")
+        && let Ok(bytes) = hex::decode(hex_key.trim())
+        && bytes.len() == 32
+    {
+        let mut arr = [0u8; 32];
+        arr.copy_from_slice(&bytes);
+        return arr;
     }
     [0x5Au8; 32] // Default local dev key
 }

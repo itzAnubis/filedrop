@@ -295,6 +295,7 @@ fn next_drive_revision(conn: &Connection, drive_id: &str) -> Result<i64> {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn log_drive_event(
     conn: &Connection,
     drive_id: &str,
@@ -323,6 +324,7 @@ fn log_drive_event(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn create_shared_drive(
     conn: &Connection,
     drive_id: &str,
@@ -413,13 +415,11 @@ pub fn resolve_user_drive_role(
             }
             _ => false,
         };
-        if matches {
-            if let Some(parsed) = DriveRole::from_str(&role_str) {
-                best = Some(match best {
-                    Some(prev) if prev >= parsed => prev,
-                    _ => parsed,
-                });
-            }
+        if matches && let Some(parsed) = DriveRole::from_str(&role_str) {
+            best = Some(match best {
+                Some(prev) if prev >= parsed => prev,
+                _ => parsed,
+            });
         }
     }
     Ok(best)
@@ -834,6 +834,7 @@ pub fn list_folder_contents(
     Ok((breadcrumbs, folders, files))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn upload_drive_file(
     conn: &Connection,
     drive_id: &str,

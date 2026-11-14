@@ -263,6 +263,7 @@ fn append_query(url: &str, key: &str, val: &str) -> String {
     format!("{}?{}={}", base, key, val)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_unlock_prompt(
     is_rtl: bool,
     client_ip: String,
@@ -1049,17 +1050,17 @@ pub async fn drive_upload_handler(
     while let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         if name == "folder_id" {
-            if let Ok(v) = field.text().await {
-                if !v.trim().is_empty() {
-                    folder_id = Some(v.trim().to_string());
-                }
+            if let Ok(v) = field.text().await
+                && !v.trim().is_empty()
+            {
+                folder_id = Some(v.trim().to_string());
             }
         } else if name == "file" || name == "files" {
             let fname = field.file_name().unwrap_or("upload.bin").to_string();
-            if let Ok(bytes) = field.bytes().await {
-                if !bytes.is_empty() {
-                    files_to_save.push((fname, bytes.to_vec()));
-                }
+            if let Ok(bytes) = field.bytes().await
+                && !bytes.is_empty()
+            {
+                files_to_save.push((fname, bytes.to_vec()));
             }
         }
     }
@@ -1067,14 +1068,13 @@ pub async fn drive_upload_handler(
     let back_url = drive_target_url(&drive_id, folder_id.as_deref());
     {
         let conn = state.db.lock().unwrap();
-        if let Some(ref fid) = folder_id {
-            if db::get_subfolder_by_id(&conn, &drive_id, fid)
+        if let Some(ref fid) = folder_id
+            && db::get_subfolder_by_id(&conn, &drive_id, fid)
                 .unwrap_or(None)
                 .is_none()
-            {
-                return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
-                    .into_response();
-            }
+        {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
+                .into_response();
         }
         if find_locked_ancestor_folder(
             &conn,

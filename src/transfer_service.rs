@@ -94,17 +94,17 @@ pub async fn process_multipart_upload(
                 }
             }
             "pin" => {
-                if let Ok(v) = field.text().await {
-                    if !v.trim().is_empty() {
-                        pin = Some(v.trim().to_string());
-                    }
+                if let Ok(v) = field.text().await
+                    && !v.trim().is_empty()
+                {
+                    pin = Some(v.trim().to_string());
                 }
             }
             "note" => {
-                if let Ok(v) = field.text().await {
-                    if !v.trim().is_empty() {
-                        note = Some(v.trim().to_string());
-                    }
+                if let Ok(v) = field.text().await
+                    && !v.trim().is_empty()
+                {
+                    note = Some(v.trim().to_string());
                 }
             }
             "max_downloads" => {
@@ -113,10 +113,10 @@ pub async fn process_multipart_upload(
                 }
             }
             "expires_in_hours" => {
-                if let Ok(v) = field.text().await {
-                    if let Ok(h) = v.trim().parse::<i64>() {
-                        expires_in_hours = h.clamp(1, 720);
-                    }
+                if let Ok(v) = field.text().await
+                    && let Ok(h) = v.trim().parse::<i64>()
+                {
+                    expires_in_hours = h.clamp(1, 720);
                 }
             }
             _ => {}

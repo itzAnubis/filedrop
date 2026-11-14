@@ -51,10 +51,10 @@ pub fn is_rtl_request(headers: &HeaderMap) -> bool {
 }
 
 pub fn extract_client_ip(headers: &HeaderMap, addr: SocketAddr) -> String {
-    if let Some(xff) = headers.get("X-Forwarded-For").and_then(|v| v.to_str().ok()) {
-        if let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty()) {
-            return first.to_string();
-        }
+    if let Some(xff) = headers.get("X-Forwarded-For").and_then(|v| v.to_str().ok())
+        && let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty())
+    {
+        return first.to_string();
     }
     addr.ip().to_string()
 }
@@ -64,12 +64,11 @@ pub fn extract_auth_user(state: &AppState, headers: &HeaderMap) -> Option<db::Us
 
     if let Some(token) = get_cookie(headers, "filedrop_session") {
         let now = Utc::now().timestamp();
-        if let Some(uid) = crypto::verify_session_token(&token, now, &state.master_key) {
-            if let Ok(Some(user)) = db::get_user_by_id(&conn, uid) {
-                if user.is_active {
-                    return Some(user);
-                }
-            }
+        if let Some(uid) = crypto::verify_session_token(&token, now, &state.master_key)
+            && let Ok(Some(user)) = db::get_user_by_id(&conn, uid)
+            && user.is_active
+        {
+            return Some(user);
         }
     }
 
@@ -89,6 +88,7 @@ pub fn extract_auth_user(state: &AppState, headers: &HeaderMap) -> Option<db::Us
     None
 }
 
+#[allow(clippy::result_large_err)]
 pub fn extract_api_user_id(state: &AppState, headers: &HeaderMap) -> Result<i64, Response> {
     extract_auth_user(state, headers)
         .map(|u| u.id)
