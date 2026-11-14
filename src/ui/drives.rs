@@ -89,78 +89,82 @@ pub struct DriveFileView {
     pub updated_at: String,
 }
 
+/// Renders the shared drives directory listing page.
 #[derive(Template)]
 #[template(path = "drives.html")]
-struct DrivesListTemplate {
-    is_rtl: bool,
-    client_ip: String,
-    current_user: Option<db::UserRecord>,
-    drives: Vec<DriveSummaryView>,
-    departments: Vec<String>,
-    can_create: bool,
-    flash_ok: Option<String>,
-    flash_err: Option<String>,
+pub struct DrivesListTemplate {
+    pub is_rtl: bool,
+    pub client_ip: String,
+    pub current_user: Option<db::UserRecord>,
+    pub drives: Vec<DriveSummaryView>,
+    pub departments: Vec<String>,
+    pub can_create: bool,
+    pub flash_ok: Option<String>,
+    pub flash_err: Option<String>,
 }
 
+/// Renders the drive or subfolder password/PIN unlock prompt.
 #[derive(Template)]
 #[template(path = "drive_unlock.html")]
-struct DriveUnlockTemplate {
-    is_rtl: bool,
-    client_ip: String,
-    current_user: Option<db::UserRecord>,
-    drive: db::SharedDriveRecord,
-    is_folder_unlock: bool,
-    target_name: String,
-    target_previous_name: Option<String>,
-    unlock_action_url: String,
-    back_url: String,
-    return_to: String,
-    is_brute_force_locked: bool,
-    can_manage: bool,
-    flash_ok: Option<String>,
-    flash_err: Option<String>,
+pub struct DriveUnlockTemplate {
+    pub is_rtl: bool,
+    pub client_ip: String,
+    pub current_user: Option<db::UserRecord>,
+    pub drive: db::SharedDriveRecord,
+    pub is_folder_unlock: bool,
+    pub target_name: String,
+    pub target_previous_name: Option<String>,
+    pub unlock_action_url: String,
+    pub back_url: String,
+    pub return_to: String,
+    pub is_brute_force_locked: bool,
+    pub can_manage: bool,
+    pub flash_ok: Option<String>,
+    pub flash_err: Option<String>,
 }
 
+/// Renders the contents of a shared drive or subfolder.
 #[derive(Template)]
 #[template(path = "drive_view.html")]
-struct DriveViewTemplate {
-    is_rtl: bool,
-    client_ip: String,
-    current_user: Option<db::UserRecord>,
-    drive: db::SharedDriveRecord,
-    user_role: String,
-    can_upload: bool,
-    can_mkdir: bool,
-    can_edit: bool,
-    can_manage: bool,
-    can_download: bool,
-    current_folder_id: String,
-    current_folder: Option<db::DriveFolderRecord>,
-    breadcrumbs: Vec<db::DriveBreadcrumb>,
-    folders: Vec<db::DriveFolderRecord>,
-    files: Vec<DriveFileView>,
-    events: Vec<db::DriveEventRecord>,
-    flash_ok: Option<String>,
-    flash_err: Option<String>,
+pub struct DriveViewTemplate {
+    pub is_rtl: bool,
+    pub client_ip: String,
+    pub current_user: Option<db::UserRecord>,
+    pub drive: db::SharedDriveRecord,
+    pub user_role: String,
+    pub can_upload: bool,
+    pub can_mkdir: bool,
+    pub can_edit: bool,
+    pub can_manage: bool,
+    pub can_download: bool,
+    pub current_folder_id: String,
+    pub current_folder: Option<db::DriveFolderRecord>,
+    pub breadcrumbs: Vec<db::DriveBreadcrumb>,
+    pub folders: Vec<db::DriveFolderRecord>,
+    pub files: Vec<DriveFileView>,
+    pub events: Vec<db::DriveEventRecord>,
+    pub flash_ok: Option<String>,
+    pub flash_err: Option<String>,
 }
 
+/// Renders the in-browser preview page for a shared drive file.
 #[derive(Template)]
 #[template(path = "drive_preview.html")]
-struct DrivePreviewTemplate {
-    is_rtl: bool,
-    client_ip: String,
-    current_user: Option<db::UserRecord>,
-    drive: db::SharedDriveRecord,
-    file: db::DriveFileBlobInfo,
-    size_display: String,
-    preview_kind: String,
-    preview_text: String,
-    preview_truncated: bool,
-    can_download: bool,
-    breadcrumbs: Vec<db::DriveBreadcrumb>,
-    back_url: String,
-    flash_ok: Option<String>,
-    flash_err: Option<String>,
+pub struct DrivePreviewTemplate {
+    pub is_rtl: bool,
+    pub client_ip: String,
+    pub current_user: Option<db::UserRecord>,
+    pub drive: db::SharedDriveRecord,
+    pub file: db::DriveFileBlobInfo,
+    pub size_display: String,
+    pub preview_kind: String,
+    pub preview_text: String,
+    pub preview_truncated: bool,
+    pub can_download: bool,
+    pub breadcrumbs: Vec<db::DriveBreadcrumb>,
+    pub back_url: String,
+    pub flash_ok: Option<String>,
+    pub flash_err: Option<String>,
 }
 
 pub fn format_bytes(bytes: i64) -> String {
