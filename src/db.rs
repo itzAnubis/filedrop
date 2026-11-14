@@ -41,6 +41,8 @@ pub struct TransferGateInfo {
     pub original_filename: String,
     pub mime_type: String,
     pub file_size_bytes: i64,
+    pub sha256_hash: String,
+    pub note: Option<String>,
     pub visibility_mode: String,
     pub target_department: Option<String>,
     pub has_pin: bool,
@@ -51,6 +53,17 @@ pub struct TransferGateInfo {
     pub archived_at: Option<String>,
     pub revoked_at: Option<String>,
     pub deleted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RecipientActivity {
+    pub user_id: i64,
+    pub username: String,
+    pub full_name: String,
+    pub department: String,
+    pub first_viewed_at: Option<String>,
+    pub downloaded_at: Option<String>,
+    pub download_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -126,6 +139,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             -- Lifecycle: Active -> Archived for Recipients (Sender still sees it) -> Soft-Deleted
             max_downloads       INTEGER CHECK (max_downloads IS NULL OR max_downloads > 0),
             download_count      INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
+            note                TEXT,
             expires_at          TEXT NOT NULL,
             archived_at         TEXT,
             revoked_at          TEXT,
@@ -136,12 +150,13 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             CHECK (visibility_mode != 'department' OR target_department IS NOT NULL)
         ) STRICT;
 
-        -- 3. EXPLICIT RECIPIENT ALLOW-LIST
+        -- 3. EXPLICIT RECIPIENT ALLOW-LIST & PER-USER ACTIVITY
         CREATE TABLE IF NOT EXISTS transfer_recipients (
             transfer_id     TEXT NOT NULL REFERENCES transfers(id) ON DELETE RESTRICT,
             user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
             first_viewed_at TEXT,
             downloaded_at   TEXT,
+            download_count  INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
             PRIMARY KEY (transfer_id, user_id)
         ) STRICT;
 
@@ -199,6 +214,14 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_audit_transfer ON transfer_audit_logs(transfer_id);
         ",
     )?;
+
+    // Safe forward migrations for existing databases
+    let _ = conn.execute(
+        "ALTER TABLE transfer_recipients ADD COLUMN download_count INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN note TEXT", []);
+
     Ok(())
 }
 
@@ -310,6 +333,7 @@ pub struct NewTransfer<'a> {
     pub target_department: Option<&'a str>,
     pub pin_hash: Option<&'a str>,
     pub max_downloads: Option<i64>,
+    pub note: Option<&'a str>,
     pub expires_at: &'a str,
     pub recipient_user_ids: &'a [i64],
 }
@@ -321,8 +345,8 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
             id, sender_id, sender_ip, original_filename, mime_type,
             file_size_bytes, stored_blob_name, sha256_hash, nonce_hex,
             is_sanitized, visibility_mode, target_department, pin_hash,
-            max_downloads, expires_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            max_downloads, note, expires_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             input.id,
             input.sender_id,
@@ -338,6 +362,7 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
             input.target_department,
             input.pin_hash,
             input.max_downloads,
+            input.note,
             input.expires_at,
         ],
     )?;
@@ -446,7 +471,7 @@ pub fn get_transfer_gate_info(
     sync_archived_transfers(conn)?;
     let mut stmt = conn.prepare(
         "SELECT t.id, t.sender_id, u.full_name, t.original_filename, t.mime_type,
-                t.file_size_bytes, t.visibility_mode, t.target_department,
+                t.file_size_bytes, t.sha256_hash, t.note, t.visibility_mode, t.target_department,
                 (t.pin_hash IS NOT NULL) AS has_pin, t.is_locked,
                 t.download_count, t.max_downloads, t.expires_at,
                 t.archived_at, t.revoked_at, t.deleted_at
@@ -462,22 +487,102 @@ pub fn get_transfer_gate_info(
             original_filename: r.get(3)?,
             mime_type: r.get(4)?,
             file_size_bytes: r.get(5)?,
-            visibility_mode: r.get(6)?,
-            target_department: r.get(7)?,
-            has_pin: r.get::<_, i64>(8)? == 1,
-            is_locked: r.get::<_, i64>(9)? == 1,
-            download_count: r.get(10)?,
-            max_downloads: r.get(11)?,
-            expires_at: r.get(12)?,
-            archived_at: r.get(13)?,
-            revoked_at: r.get(14)?,
-            deleted_at: r.get(15)?,
+            sha256_hash: r.get(6)?,
+            note: r.get(7)?,
+            visibility_mode: r.get(8)?,
+            target_department: r.get(9)?,
+            has_pin: r.get::<_, i64>(10)? == 1,
+            is_locked: r.get::<_, i64>(11)? == 1,
+            download_count: r.get(12)?,
+            max_downloads: r.get(13)?,
+            expires_at: r.get(14)?,
+            archived_at: r.get(15)?,
+            revoked_at: r.get(16)?,
+            deleted_at: r.get(17)?,
         })
     })?;
     match rows.next() {
         Some(res) => Ok(Some(res?)),
         None => Ok(None),
     }
+}
+
+/// Records the first time a specific recipient opens/views a transfer.
+pub fn record_recipient_view(
+    conn: &Connection,
+    transfer_id: &str,
+    user_id: i64,
+    actor_ip: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+        params![transfer_id, user_id],
+    )?;
+    let changed = conn.execute(
+        "UPDATE transfer_recipients
+         SET first_viewed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE transfer_id = ?1 AND user_id = ?2 AND first_viewed_at IS NULL",
+        params![transfer_id, user_id],
+    )?;
+    if changed > 0 {
+        let _ = log_audit_event(
+            conn,
+            transfer_id,
+            Some(user_id),
+            actor_ip,
+            "VIEW",
+            "Recipient opened drop gate",
+        );
+    }
+    Ok(())
+}
+
+/// Records a download by a specific recipient (increments per-user download_count & sets downloaded_at).
+pub fn record_recipient_download(
+    conn: &Connection,
+    transfer_id: &str,
+    user_id: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+        params![transfer_id, user_id],
+    )?;
+    conn.execute(
+        "UPDATE transfer_recipients
+         SET first_viewed_at = COALESCE(first_viewed_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+             downloaded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             download_count = download_count + 1
+         WHERE transfer_id = ?1 AND user_id = ?2",
+        params![transfer_id, user_id],
+    )?;
+    Ok(())
+}
+
+/// Lists all recipients and their open/download activity for a given transfer.
+pub fn list_transfer_recipients(
+    conn: &Connection,
+    transfer_id: &str,
+) -> Result<Vec<RecipientActivity>> {
+    let mut stmt = conn.prepare(
+        "SELECT tr.user_id, u.username, u.full_name, u.department,
+                tr.first_viewed_at, tr.downloaded_at, tr.download_count
+         FROM transfer_recipients tr
+         JOIN users u ON u.id = tr.user_id
+         WHERE tr.transfer_id = ?1
+         ORDER BY u.full_name ASC",
+    )?;
+    let rows = stmt.query_map(params![transfer_id], |r| {
+        Ok(RecipientActivity {
+            user_id: r.get(0)?,
+            username: r.get(1)?,
+            full_name: r.get(2)?,
+            department: r.get(3)?,
+            first_viewed_at: r.get(4)?,
+            downloaded_at: r.get(5)?,
+            download_count: r.get(6)?,
+        })
+    })?;
+    rows.collect()
 }
 
 pub fn is_explicit_recipient(conn: &Connection, transfer_id: &str, user_id: i64) -> bool {
@@ -808,6 +913,7 @@ mod tests {
                 target_department: None,
                 pin_hash: Some("pin_hash_1"),
                 max_downloads: Some(3),
+                note: None,
                 expires_at: "2099-01-01T00:00:00.000Z",
                 recipient_user_ids: &[recipient_id],
             },
@@ -832,6 +938,7 @@ mod tests {
                 target_department: None,
                 pin_hash: None,
                 max_downloads: None,
+                note: None,
                 expires_at: "2020-01-01T00:00:00.000Z",
                 recipient_user_ids: &[recipient_id],
             },
@@ -883,6 +990,7 @@ mod tests {
                 target_department: Some("Logistics"),
                 pin_hash: None,
                 max_downloads: None,
+                note: None,
                 expires_at: "2099-01-01T00:00:00.000Z",
                 recipient_user_ids: &[],
             },

@@ -15,6 +15,22 @@
   </div>
   {% endif %}
 
+  <form method="get" action="/admin/audit" style="display:flex;gap:0.5rem;align-items:center;margin-bottom:1rem;flex-wrap:wrap;">
+    <label for="action" style="margin:0;">{% if is_rtl %}تصفية حسب الإجراء:{% else %}Filter by Action:{% endif %}</label>
+    <select id="action" name="action" style="width:auto;" onchange="this.form.submit()">
+      <option value="">{% if is_rtl %}الكل{% else %}All{% endif %}</option>
+      <option value="UPLOAD" {% if selected_action == "UPLOAD" %}selected{% endif %}>UPLOAD</option>
+      <option value="VIEW" {% if selected_action == "VIEW" %}selected{% endif %}>VIEW</option>
+      <option value="DOWNLOAD_OK" {% if selected_action == "DOWNLOAD_OK" %}selected{% endif %}>DOWNLOAD_OK</option>
+      <option value="DOWNLOAD_FAIL_PW" {% if selected_action == "DOWNLOAD_FAIL_PW" %}selected{% endif %}>DOWNLOAD_FAIL_PW</option>
+      <option value="LOCKED_BRUTE_FORCE" {% if selected_action == "LOCKED_BRUTE_FORCE" %}selected{% endif %}>LOCKED_BRUTE_FORCE</option>
+      <option value="REVOKED" {% if selected_action == "REVOKED" %}selected{% endif %}>REVOKED</option>
+      <option value="SOFT_DELETED" {% if selected_action == "SOFT_DELETED" %}selected{% endif %}>SOFT_DELETED</option>
+      <option value="BLOCKED_MALICIOUS" {% if selected_action == "BLOCKED_MALICIOUS" %}selected{% endif %}>BLOCKED_MALICIOUS</option>
+      <option value="ARCHIVED_FOR_RECIPIENT" {% if selected_action == "ARCHIVED_FOR_RECIPIENT" %}selected{% endif %}>ARCHIVED_FOR_RECIPIENT</option>
+    </select>
+  </form>
+
   <div class="table-wrap">
     <table>
       <thead>

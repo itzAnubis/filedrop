@@ -23,7 +23,10 @@
   </td>
   <td>
     <div class="actions-row">
-      <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}رابط{% else %}Link{% endif %}</a>
+      <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</a>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="copyDropLink('{{ item.id }}', this)">
+        {% if is_rtl %}نسخ الرابط{% else %}Copy Link{% endif %}
+      </button>
       {% if item.status == "ACTIVE" %}
       <button class="btn btn-danger btn-sm"
               hx-post="/d/{{ item.id }}/revoke"
@@ -32,6 +35,12 @@
         {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
       </button>
       {% endif %}
+      <button class="btn btn-secondary btn-sm"
+              hx-post="/d/{{ item.id }}/delete"
+              hx-target="#sent-row-{{ item.id }}"
+              hx-swap="outerHTML">
+        {% if is_rtl %}حذف{% else %}Delete{% endif %}
+      </button>
     </div>
   </td>
 </tr>

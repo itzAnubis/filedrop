@@ -15,7 +15,13 @@
     <p><strong>{% if is_rtl %}اسم الملف:{% else %}Filename:{% endif %}</strong> {{ info.original_filename }}</p>
     <p><strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}</p>
     <p><strong>{% if is_rtl %}النوع / الحجم:{% else %}Type / Size:{% endif %}</strong> <span class="mono">{{ info.mime_type }} ({{ info.file_size_bytes }} {% if is_rtl %}بايت{% else %}B{% endif %})</span></p>
-    <p><strong>{% if is_rtl %}التنزيلات:{% else %}Downloads:{% endif %}</strong> <span class="mono">{{ info.download_count }}{% match info.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}</span></p>
+    <p><strong>SHA-256:</strong> <span class="mono" style="word-break:break-all;">{{ info.sha256_hash }}</span></p>
+    {% match info.note %}
+    {% when Some with (n) %}
+    <p><strong>{% if is_rtl %}ملاحظة المرسل:{% else %}Sender Note:{% endif %}</strong> {{ n }}</p>
+    {% when None %}
+    {% endmatch %}
+    <p><strong>{% if is_rtl %}إجمالي التنزيلات:{% else %}Total Downloads:{% endif %}</strong> <span class="mono">{{ info.download_count }}{% match info.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}</span></p>
     <p><strong>{% if is_rtl %}ينتهي في:{% else %}Expires at:{% endif %}</strong> <span class="mono">{{ info.expires_at }}</span></p>
   </div>
 
@@ -39,4 +45,44 @@
     <a href="/">{% if is_rtl %}العودة إلى لوحة التحكم{% else %}Back to Dashboard{% endif %}</a>
   </div>
 </div>
+
+{% if is_sender %}
+<div class="card" style="max-width:760px;margin:1.5rem auto;">
+  <h3>{% if is_rtl %}متابعة المستلمين (وقت الفتح وعدد التنزيلات لكل مستخدم){% else %}Recipient Activity (Open Time &amp; Per-User Downloads){% endif %}</h3>
+  {% if recipients.is_empty() %}
+  <p class="muted">{% if is_rtl %}لم يفتح أي مستلم هذا الملف بعد.{% else %}No recipient has opened this drop yet.{% endif %}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}المستلم{% else %}Recipient{% endif %}</th>
+          <th>{% if is_rtl %}القسم{% else %}Department{% endif %}</th>
+          <th>{% if is_rtl %}أول فتح للملف{% else %}First Opened{% endif %}</th>
+          <th>{% if is_rtl %}آخر تنزيل{% else %}Last Downloaded{% endif %}</th>
+          <th>{% if is_rtl %}عدد التنزيلات{% else %}Downloads{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in recipients %}
+        <tr>
+          <td><strong>{{ r.full_name }}</strong> <span class="muted mono">({{ r.username }})</span></td>
+          <td>{{ r.department }}</td>
+          <td class="mono">
+            {% match r.first_viewed_at %}
+            {% when Some with (ts) %}{{ ts }}{% when None %}<span class="muted">{% if is_rtl %}لم يُفتح بعد{% else %}Not opened yet{% endif %}</span>{% endmatch %}
+          </td>
+          <td class="mono">
+            {% match r.downloaded_at %}
+            {% when Some with (ts) %}{{ ts }}{% when None %}<span class="muted">-</span>{% endmatch %}
+          </td>
+          <td class="mono"><strong>{{ r.download_count }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

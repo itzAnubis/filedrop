@@ -55,6 +55,11 @@
         <input id="pin" name="pin" type="password" placeholder="{% if is_rtl %}اتركه فارغاً بدون رمز{% else %}Leave blank for no PIN{% endif %}">
       </div>
 
+      <div class="form-group">
+        <label for="note">{% if is_rtl %}ملاحظة للمستلم (اختياري){% else %}Optional Note for Recipient{% endif %}</label>
+        <input id="note" name="note" type="text" maxlength="250" placeholder="{% if is_rtl %}مثال: برجاء المراجعة اليوم{% else %}e.g. Please review today{% endif %}">
+      </div>
+
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
         <div class="form-group">
           <label for="expires_in_hours">{% if is_rtl %}الصلاحية (ساعات){% else %}Expires (hours){% endif %}</label>
@@ -156,7 +161,10 @@
               </td>
               <td>
                 <div class="actions-row">
-                  <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}رابط{% else %}Link{% endif %}</a>
+                  <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</a>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="copyDropLink('{{ item.id }}', this)">
+                    {% if is_rtl %}نسخ الرابط{% else %}Copy Link{% endif %}
+                  </button>
                   {% if item.status == "ACTIVE" %}
                   <button class="btn btn-danger btn-sm"
                           hx-post="/d/{{ item.id }}/revoke"
@@ -165,6 +173,12 @@
                     {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
                   </button>
                   {% endif %}
+                  <button class="btn btn-secondary btn-sm"
+                          hx-post="/d/{{ item.id }}/delete"
+                          hx-target="#sent-row-{{ item.id }}"
+                          hx-swap="outerHTML">
+                    {% if is_rtl %}حذف{% else %}Delete{% endif %}
+                  </button>
                 </div>
               </td>
             </tr>
@@ -181,6 +195,13 @@
 function toggleVisibilityFields(mode) {
   document.getElementById('recipients-group').style.display = (mode === 'specific_users') ? 'block' : 'none';
   document.getElementById('department-group').style.display = (mode === 'department') ? 'block' : 'none';
+}
+function copyDropLink(id, btn) {
+  const url = window.location.origin + '/d/' + id;
+  navigator.clipboard?.writeText(url);
+  const old = btn.textContent;
+  btn.textContent = '{% if is_rtl %}تم النسخ{% else %}Copied!{% endif %}';
+  setTimeout(() => { btn.textContent = old; }, 1500);
 }
 </script>
 {% endblock %}
