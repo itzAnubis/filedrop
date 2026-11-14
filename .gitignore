@@ -25,3 +25,7 @@
 .idea/
 .DS_Store
 Thumbs.db
+*.exe
+*.key
+*.enc
+/dist/
