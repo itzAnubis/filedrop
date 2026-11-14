@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}سجل التدقيق - FileDrop{% else %}Audit Log - FileDrop{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2>{% if is_rtl %}سجل التدقيق غير القابل للتعديل{% else %}Tamper-Evident Audit Ledger{% endif %}</h2>
+
+  {% if chain_ok %}
+  <div class="alert alert-ok">
+    ✅ {% if is_rtl %}سلسلة التجزئة (SHA-256) سليمة 100% — تم التحقق من{% else %}Hash Chain Integrity Verified —{% endif %} {{ verified_count }} {% if is_rtl %}سجل{% else %}events verified{% endif %}
+  </div>
+  {% else %}
+  <div class="alert alert-error">
+    🚨 {% if is_rtl %}تحذير حرج: تم اكتشاف تلاعب في سلسلة التدقيق عند السجل رقم{% else %}CRITICAL: Audit hash chain broken at log ID{% endif %} {{ corrupt_id }}
+  </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
+          <th>{% if is_rtl %}الوقت{% else %}Timestamp{% endif %}</th>
+          <th>{% if is_rtl %}الإجراء{% else %}Action{% endif %}</th>
+          <th>{% if is_rtl %}المستخدم{% else %}Actor{% endif %}</th>
+          <th>IP</th>
+          <th>{% if is_rtl %}الملف / المعرف{% else %}Transfer ID{% endif %}</th>
+          <th>{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</th>
+          <th>{% if is_rtl %}تجزئة السجل{% else %}Row Hash{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="mono">{{ log.id }}</td>
+          <td class="mono">{{ log.created_at }}</td>
+          <td><span class="badge badge-pin">{{ log.action }}</span></td>
+          <td class="mono">{% match log.actor_username %}{% when Some with (name) %}{{ name }}{% when None %}{% if is_rtl %}النظام{% else %}SYSTEM{% endif %}{% endmatch %}</td>
+          <td class="mono">{{ log.actor_ip }}</td>
+          <td class="mono">{{ log.transfer_id }}</td>
+          <td>{{ log.details }}</td>
+          <td class="mono" title="{{ log.row_hash }}">{{ log.row_hash|truncate(12) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

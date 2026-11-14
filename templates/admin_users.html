@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}إدارة المستخدمين - FileDrop{% else %}User Management - FileDrop{% endif %}{% endblock %}
+
+{% block content %}
+{% match flash_ok %}
+{% when Some with (msg) %}
+<div class="alert alert-ok">{{ msg }}</div>
+{% when None %}
+{% endmatch %}
+
+{% match flash_err %}
+{% when Some with (err) %}
+<div class="alert alert-error">{{ err }}</div>
+{% when None %}
+{% endmatch %}
+
+<div class="grid-2">
+  <section class="card">
+    <h2>{% if is_rtl %}إضافة مستخدم جديد{% else %}Create New User{% endif %}</h2>
+    <form method="post" action="/admin/users">
+      <div class="form-group">
+        <label for="username">{% if is_rtl %}اسم المستخدم{% else %}Username{% endif %}</label>
+        <input id="username" name="username" type="text" required>
+      </div>
+      <div class="form-group">
+        <label for="full_name">{% if is_rtl %}الاسم الكامل{% else %}Full Name{% endif %}</label>
+        <input id="full_name" name="full_name" type="text" required>
+      </div>
+      <div class="form-group">
+        <label for="department">{% if is_rtl %}القسم{% else %}Department{% endif %}</label>
+        <input id="department" name="department" type="text" required placeholder="IT_Systems">
+      </div>
+      <div class="form-group">
+        <label for="role">{% if is_rtl %}الدور{% else %}Role{% endif %}</label>
+        <select id="role" name="role">
+          <option value="user">{% if is_rtl %}مستخدم{% else %}user{% endif %}</option>
+          <option value="officer">{% if is_rtl %}ضابط / مراقب{% else %}officer{% endif %}</option>
+          <option value="admin">{% if is_rtl %}مدير النظام{% else %}admin{% endif %}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="bound_ip">{% if is_rtl %}IP الجهاز المقيد (اختياري){% else %}Bound Workstation IP (optional){% endif %}</label>
+        <input id="bound_ip" name="bound_ip" type="text" placeholder="192.168.1.50">
+      </div>
+      <div class="form-group">
+        <label for="password">{% if is_rtl %}كلمة المرور{% else %}Password{% endif %}</label>
+        <input id="password" name="password" type="password" required minlength="6">
+      </div>
+      <button type="submit" class="btn" style="width:100%;">
+        {% if is_rtl %}إنشاء الحساب{% else %}Create User{% endif %}
+      </button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>{% if is_rtl %}قائمة المستخدمين{% else %}Registered Users{% endif %}</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
+            <th>{% if is_rtl %}المستخدم{% else %}Username{% endif %}</th>
+            <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
+            <th>{% if is_rtl %}القسم{% else %}Dept{% endif %}</th>
+            <th>{% if is_rtl %}الدور{% else %}Role{% endif %}</th>
+            <th>IP</th>
+            <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
+            <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          <tr>
+            <td class="mono">{{ u.id }}</td>
+            <td class="mono">{{ u.username }}</td>
+            <td>{{ u.full_name }}</td>
+            <td>{{ u.department }}</td>
+            <td><span class="badge badge-pin">{{ u.role }}</span></td>
+            <td class="mono">{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}-{% endmatch %}</td>
+            <td>
+              {% if u.is_active %}
+              <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
+              {% else %}
+              <span class="badge badge-revoked">{% if is_rtl %}معطّل{% else %}DISABLED{% endif %}</span>
+              {% endif %}
+            </td>
+            <td>
+              <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
+                <button type="submit" class="btn btn-secondary btn-sm">
+                  {% if u.is_active %}
+                    {% if is_rtl %}تعطيل{% else %}Disable{% endif %}
+                  {% else %}
+                    {% if is_rtl %}تفعيل{% else %}Enable{% endif %}
+                  {% endif %}
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}تسجيل الدخول - FileDrop{% else %}Login - FileDrop{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card login-box">
+  <h2>{% if is_rtl %}تسجيل الدخول إلى الخزنة الآمنة{% else %}Sign in to FileDrop Vault{% endif %}</h2>
+
+  {% match error %}
+  {% when Some with (err) %}
+  <div class="alert alert-error">{{ err }}</div>
+  {% when None %}
+  {% endmatch %}
+
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <div class="form-group">
+      <label for="username">{% if is_rtl %}اسم المستخدم{% else %}Username{% endif %}</label>
+      <input id="username" name="username" type="text" required autofocus autocomplete="username">
+    </div>
+    <div class="form-group">
+      <label for="password">{% if is_rtl %}كلمة المرور{% else %}Password{% endif %}</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
+    </div>
+    <button type="submit" class="btn" style="width:100%;">
+      {% if is_rtl %}دخول{% else %}Sign In{% endif %}
+    </button>
+  </form>
+</div>
+{% endblock %}

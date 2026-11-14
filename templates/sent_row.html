@@ -1,0 +1,37 @@
+<tr id="sent-row-{{ item.id }}">
+  <td>
+    <strong>{{ item.original_filename }}</strong><br>
+    <span class="muted mono">
+      {% if is_rtl %}
+        {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}قسم كامل{% else %}عبر الرابط{% endif %}
+      {% else %}
+        {{ item.visibility_mode }}
+      {% endif %}
+    </span>
+  </td>
+  <td class="mono">
+    {{ item.download_count }}{% match item.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}
+  </td>
+  <td>
+    {% if item.status == "ACTIVE" %}
+    <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
+    {% else if item.status == "ARCHIVED" %}
+    <span class="badge badge-archived">{% if is_rtl %}مؤرشف{% else %}ARCHIVED{% endif %}</span>
+    {% else %}
+    <span class="badge badge-revoked">{% if is_rtl %}ملغي{% else %}REVOKED{% endif %}</span>
+    {% endif %}
+  </td>
+  <td>
+    <div class="actions-row">
+      <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}رابط{% else %}Link{% endif %}</a>
+      {% if item.status == "ACTIVE" %}
+      <button class="btn btn-danger btn-sm"
+              hx-post="/d/{{ item.id }}/revoke"
+              hx-target="#sent-row-{{ item.id }}"
+              hx-swap="outerHTML">
+        {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
+      </button>
+      {% endif %}
+    </div>
+  </td>
+</tr>

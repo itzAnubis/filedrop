@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ info.original_filename }} - FileDrop{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:560px;margin:2rem auto;">
+  <h2>{% if is_rtl %}بوابة تنزيل الملف الآمن{% else %}Secure File Drop Gate{% endif %}</h2>
+
+  {% match error %}
+  {% when Some with (err) %}
+  <div class="alert alert-error">{{ err }}</div>
+  {% when None %}
+  {% endmatch %}
+
+  <div style="margin-bottom:1.25rem;">
+    <p><strong>{% if is_rtl %}اسم الملف:{% else %}Filename:{% endif %}</strong> {{ info.original_filename }}</p>
+    <p><strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}</p>
+    <p><strong>{% if is_rtl %}النوع / الحجم:{% else %}Type / Size:{% endif %}</strong> <span class="mono">{{ info.mime_type }} ({{ info.file_size_bytes }} {% if is_rtl %}بايت{% else %}B{% endif %})</span></p>
+    <p><strong>{% if is_rtl %}التنزيلات:{% else %}Downloads:{% endif %}</strong> <span class="mono">{{ info.download_count }}{% match info.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}</span></p>
+    <p><strong>{% if is_rtl %}ينتهي في:{% else %}Expires at:{% endif %}</strong> <span class="mono">{{ info.expires_at }}</span></p>
+  </div>
+
+  {% if unavailable_reason.is_some() %}
+    <div class="alert alert-error">{{ unavailable_reason.as_ref().unwrap() }}</div>
+  {% else %}
+    <form method="post" action="/d/{{ info.id }}/download">
+      {% if info.has_pin && !is_sender %}
+      <div class="form-group">
+        <label for="pin">{% if is_rtl %}أدخل رمز الحماية (PIN){% else %}Enter Transfer PIN{% endif %}</label>
+        <input id="pin" name="pin" type="password" required autofocus>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn btn-success" style="width:100%;">
+        {% if is_rtl %}فك التشفير والتنزيل{% else %}Decrypt &amp; Download{% endif %}
+      </button>
+    </form>
+  {% endif %}
+
+  <div style="margin-top:1rem;">
+    <a href="/">{% if is_rtl %}العودة إلى لوحة التحكم{% else %}Back to Dashboard{% endif %}</a>
+  </div>
+</div>
+{% endblock %}

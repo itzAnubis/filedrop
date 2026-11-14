@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}لوحة التحكم - FileDrop{% else %}Dashboard - FileDrop{% endif %}{% endblock %}
+
+{% block content %}
+{% match flash_ok %}
+{% when Some with (msg) %}
+<div class="alert alert-ok">{{ msg }}</div>
+{% when None %}
+{% endmatch %}
+
+{% match flash_err %}
+{% when Some with (err) %}
+<div class="alert alert-error">{{ err }}</div>
+{% when None %}
+{% endmatch %}
+
+<div class="grid-2">
+  <!-- Upload Drop Form -->
+  <section class="card">
+    <h2>{% if is_rtl %}إرسال ملف مشفّر جديد{% else %}Send Encrypted File{% endif %}</h2>
+    <form method="post" action="/upload" enctype="multipart/form-data">
+      <div class="form-group">
+        <label for="file">{% if is_rtl %}اختر الملف (حد أقصى 250 ميجابايت){% else %}Select File (Max 250 MB){% endif %}</label>
+        <input id="file" name="file" type="file" required>
+      </div>
+
+      <div class="form-group">
+        <label for="visibility_mode">{% if is_rtl %}نطاق الصلاحية{% else %}Visibility Mode{% endif %}</label>
+        <select id="visibility_mode" name="visibility_mode" onchange="toggleVisibilityFields(this.value)">
+          <option value="specific_users">{% if is_rtl %}مستخدمون محددون{% else %}Specific Users{% endif %}</option>
+          <option value="department">{% if is_rtl %}قسم كامل{% else %}Department{% endif %}</option>
+          <option value="link_only">{% if is_rtl %}أي مستخدم لديه الرابط{% else %}Any Logged-in User with Link{% endif %}</option>
+        </select>
+      </div>
+
+      <div class="form-group" id="recipients-group">
+        <label>{% if is_rtl %}المستلمون المصرح لهم{% else %}Allowed Recipients{% endif %}</label>
+        <div class="checkbox-list">
+          {% for u in active_users %}
+          <label class="checkbox-item">
+            <input type="checkbox" name="recipient_ids" value="{{ u.id }}">
+            <span>{{ u.full_name }} ({{ u.department }})</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="form-group" id="department-group" style="display:none;">
+        <label for="target_department">{% if is_rtl %}القسم المستهدف{% else %}Target Department{% endif %}</label>
+        <input id="target_department" name="target_department" type="text" placeholder="{% if is_rtl %}مثال: Logistics{% else %}e.g. Logistics{% endif %}">
+      </div>
+
+      <div class="form-group">
+        <label for="pin">{% if is_rtl %}رمز PIN اختياري{% else %}Optional PIN{% endif %}</label>
+        <input id="pin" name="pin" type="password" placeholder="{% if is_rtl %}اتركه فارغاً بدون رمز{% else %}Leave blank for no PIN{% endif %}">
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div class="form-group">
+          <label for="expires_in_hours">{% if is_rtl %}الصلاحية (ساعات){% else %}Expires (hours){% endif %}</label>
+          <input id="expires_in_hours" name="expires_in_hours" type="number" min="1" max="720" value="24">
+        </div>
+        <div class="form-group">
+          <label for="max_downloads">{% if is_rtl %}أقصى عدد تنزيلات{% else %}Max Downloads{% endif %}</label>
+          <input id="max_downloads" name="max_downloads" type="number" min="1" placeholder="{% if is_rtl %}غير محدود{% else %}Unlimited{% endif %}">
+        </div>
+      </div>
+
+      <button type="submit" class="btn" style="width:100%;">
+        {% if is_rtl %}تشفير وإرسال{% else %}Encrypt &amp; Upload{% endif %}
+      </button>
+    </form>
+  </section>
+
+  <!-- Incoming & Sent Drops -->
+  <div>
+    <section class="card">
+      <h2>{% if is_rtl %}الملفات الواردة{% else %}Incoming Drops{% endif %}</h2>
+      {% if inbox.is_empty() %}
+      <p class="muted">{% if is_rtl %}لا توجد ملفات واردة نشطة حالياً.{% else %}No active incoming drops.{% endif %}</p>
+      {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+              <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+              <th>{% if is_rtl %}الحماية{% else %}Security{% endif %}</th>
+              <th>{% if is_rtl %}ينتهي{% else %}Expires{% endif %}</th>
+              <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in inbox %}
+            <tr>
+              <td><strong>{{ item.original_filename }}</strong><br><span class="muted mono">{{ item.mime_type }}</span></td>
+              <td class="mono">{{ item.file_size_bytes }} {% if is_rtl %}بايت{% else %}B{% endif %}</td>
+              <td>
+                {% if item.has_pin %}
+                <span class="badge badge-pin">{% if is_rtl %}رمز PIN{% else %}PIN{% endif %}</span>
+                {% else %}
+                <span class="muted">-</span>
+                {% endif %}
+              </td>
+              <td class="mono">{{ item.expires_at }}</td>
+              <td>
+                <a class="btn btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}فتح / تنزيل{% else %}Open{% endif %}</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>{% if is_rtl %}الملفات المرسلة (الخزنة){% else %}Sent Drops (Vault){% endif %}</h2>
+      {% if sent.is_empty() %}
+      <p class="muted">{% if is_rtl %}لم ترسل أي ملفات بعد.{% else %}You haven't sent any files yet.{% endif %}</p>
+      {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+              <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+              <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
+              <th>{% if is_rtl %}إجراءات{% else %}Actions{% endif %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in sent %}
+            <tr id="sent-row-{{ item.id }}">
+              <td>
+                <strong>{{ item.original_filename }}</strong><br>
+                <span class="muted mono">
+                  {% if is_rtl %}
+                    {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}قسم كامل{% else %}عبر الرابط{% endif %}
+                  {% else %}
+                    {{ item.visibility_mode }}
+                  {% endif %}
+                </span>
+              </td>
+              <td class="mono">
+                {{ item.download_count }}{% match item.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}
+              </td>
+              <td>
+                {% if item.status == "ACTIVE" %}
+                <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
+                {% else if item.status == "ARCHIVED" %}
+                <span class="badge badge-archived">{% if is_rtl %}مؤرشف{% else %}ARCHIVED{% endif %}</span>
+                {% else %}
+                <span class="badge badge-revoked">{% if is_rtl %}ملغي{% else %}REVOKED{% endif %}</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="actions-row">
+                  <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}رابط{% else %}Link{% endif %}</a>
+                  {% if item.status == "ACTIVE" %}
+                  <button class="btn btn-danger btn-sm"
+                          hx-post="/d/{{ item.id }}/revoke"
+                          hx-target="#sent-row-{{ item.id }}"
+                          hx-swap="outerHTML">
+                    {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
+                  </button>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+<script>
+function toggleVisibilityFields(mode) {
+  document.getElementById('recipients-group').style.display = (mode === 'specific_users') ? 'block' : 'none';
+  document.getElementById('department-group').style.display = (mode === 'department') ? 'block' : 'none';
+}
+</script>
+{% endblock %}

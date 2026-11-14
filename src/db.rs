@@ -20,6 +20,53 @@ pub struct TransferSummary {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct UserRecord {
+    pub id: i64,
+    pub username: String,
+    pub full_name: String,
+    pub department: String,
+    pub role: String,
+    pub bound_ip: Option<String>,
+    pub password_hash: String,
+    pub is_active: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TransferGateInfo {
+    pub id: String,
+    pub sender_id: i64,
+    pub sender_name: String,
+    pub original_filename: String,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub visibility_mode: String,
+    pub target_department: Option<String>,
+    pub has_pin: bool,
+    pub is_locked: bool,
+    pub download_count: i64,
+    pub max_downloads: Option<i64>,
+    pub expires_at: String,
+    pub archived_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub deleted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditLogEntry {
+    pub id: i64,
+    pub transfer_id: String,
+    pub actor_user_id: Option<i64>,
+    pub actor_username: Option<String>,
+    pub actor_ip: String,
+    pub action: String,
+    pub details: String,
+    pub prev_hash: String,
+    pub row_hash: String,
+    pub created_at: String,
+}
+
 /// Opens a hardened SQLite connection (file path or ":memory:" for unit tests).
 pub fn open_db(path: &str) -> Result<Connection> {
     let conn = Connection::open(path)?;
@@ -180,6 +227,74 @@ pub fn create_user(
     Ok(conn.last_insert_rowid())
 }
 
+pub fn count_users(conn: &Connection) -> Result<i64> {
+    conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+}
+
+fn map_user_row(row: &rusqlite::Row) -> Result<UserRecord> {
+    Ok(UserRecord {
+        id: row.get(0)?,
+        username: row.get(1)?,
+        full_name: row.get(2)?,
+        department: row.get(3)?,
+        role: row.get(4)?,
+        bound_ip: row.get(5)?,
+        password_hash: row.get(6)?,
+        is_active: row.get::<_, i64>(7)? == 1,
+        created_at: row.get(8)?,
+    })
+}
+
+pub fn get_user_by_username(conn: &Connection, username: &str) -> Result<Option<UserRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, username, full_name, department, role, bound_ip, password_hash, is_active, created_at
+         FROM users WHERE username = ?1",
+    )?;
+    let mut rows = stmt.query_map(params![username], map_user_row)?;
+    match rows.next() {
+        Some(res) => Ok(Some(res?)),
+        None => Ok(None),
+    }
+}
+
+pub fn get_user_by_id(conn: &Connection, user_id: i64) -> Result<Option<UserRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, username, full_name, department, role, bound_ip, password_hash, is_active, created_at
+         FROM users WHERE id = ?1",
+    )?;
+    let mut rows = stmt.query_map(params![user_id], map_user_row)?;
+    match rows.next() {
+        Some(res) => Ok(Some(res?)),
+        None => Ok(None),
+    }
+}
+
+pub fn list_users(conn: &Connection) -> Result<Vec<UserRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, username, full_name, department, role, bound_ip, password_hash, is_active, created_at
+         FROM users ORDER BY id ASC",
+    )?;
+    let rows = stmt.query_map([], map_user_row)?;
+    rows.collect()
+}
+
+pub fn list_active_users(conn: &Connection) -> Result<Vec<UserRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, username, full_name, department, role, bound_ip, password_hash, is_active, created_at
+         FROM users WHERE is_active = 1 ORDER BY full_name ASC",
+    )?;
+    let rows = stmt.query_map([], map_user_row)?;
+    rows.collect()
+}
+
+pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE users SET is_active = ?1 WHERE id = ?2",
+        params![if is_active { 1 } else { 0 }, user_id],
+    )?;
+    Ok(changed > 0)
+}
+
 pub struct NewTransfer<'a> {
     pub id: &'a str,
     pub sender_id: i64,
@@ -252,6 +367,23 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
 /// Marks any expired or download-exhausted transfers as ARCHIVED for recipients.
 /// The encrypted blob stays intact and remains visible to the sender.
 pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM transfers
+         WHERE archived_at IS NULL
+           AND deleted_at IS NULL
+           AND (
+               expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               OR (max_downloads IS NOT NULL AND download_count >= max_downloads)
+           )",
+    )?;
+    let ids: Vec<String> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<_>>>()?;
+
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
     let updated = conn.execute(
         "UPDATE transfers
          SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -263,7 +395,99 @@ pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
            )",
         [],
     )?;
+
+    for tid in &ids {
+        let _ = log_audit_event(
+            conn,
+            tid,
+            None,
+            "127.0.0.1",
+            "ARCHIVED_FOR_RECIPIENT",
+            "Transfer expired or reached max downloads; archived for recipients",
+        );
+    }
+
     Ok(updated)
+}
+
+/// Revokes an active transfer (sender kill-switch).
+pub fn revoke_transfer(
+    conn: &Connection,
+    transfer_id: &str,
+    actor_user_id: i64,
+    actor_ip: &str,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE transfers
+         SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?1 AND sender_id = ?2 AND revoked_at IS NULL AND deleted_at IS NULL",
+        params![transfer_id, actor_user_id],
+    )?;
+
+    if changed > 0 {
+        log_audit_event(
+            conn,
+            transfer_id,
+            Some(actor_user_id),
+            actor_ip,
+            "REVOKED",
+            "Sender revoked transfer access",
+        )?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+pub fn get_transfer_gate_info(
+    conn: &Connection,
+    transfer_id: &str,
+) -> Result<Option<TransferGateInfo>> {
+    sync_archived_transfers(conn)?;
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.sender_id, u.full_name, t.original_filename, t.mime_type,
+                t.file_size_bytes, t.visibility_mode, t.target_department,
+                (t.pin_hash IS NOT NULL) AS has_pin, t.is_locked,
+                t.download_count, t.max_downloads, t.expires_at,
+                t.archived_at, t.revoked_at, t.deleted_at
+         FROM transfers t
+         JOIN users u ON u.id = t.sender_id
+         WHERE t.id = ?1",
+    )?;
+    let mut rows = stmt.query_map(params![transfer_id], |r| {
+        Ok(TransferGateInfo {
+            id: r.get(0)?,
+            sender_id: r.get(1)?,
+            sender_name: r.get(2)?,
+            original_filename: r.get(3)?,
+            mime_type: r.get(4)?,
+            file_size_bytes: r.get(5)?,
+            visibility_mode: r.get(6)?,
+            target_department: r.get(7)?,
+            has_pin: r.get::<_, i64>(8)? == 1,
+            is_locked: r.get::<_, i64>(9)? == 1,
+            download_count: r.get(10)?,
+            max_downloads: r.get(11)?,
+            expires_at: r.get(12)?,
+            archived_at: r.get(13)?,
+            revoked_at: r.get(14)?,
+            deleted_at: r.get(15)?,
+        })
+    })?;
+    match rows.next() {
+        Some(res) => Ok(Some(res?)),
+        None => Ok(None),
+    }
+}
+
+pub fn is_explicit_recipient(conn: &Connection, transfer_id: &str, user_id: i64) -> bool {
+    conn.query_row(
+        "SELECT COUNT(*) FROM transfer_recipients WHERE transfer_id = ?1 AND user_id = ?2",
+        params![transfer_id, user_id],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+        > 0
 }
 
 /// Lists ONLY active, non-expired, non-archived transfers visible to a target recipient.
@@ -510,6 +734,33 @@ pub fn verify_audit_chain(conn: &Connection) -> Result<std::result::Result<usize
     Ok(Ok(count))
 }
 
+/// Lists recent audit log entries (newest first) with optional username join.
+pub fn list_audit_logs(conn: &Connection, limit: i64) -> Result<Vec<AuditLogEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.transfer_id, a.actor_user_id, u.username, a.actor_ip,
+                a.action, a.details, a.prev_hash, a.row_hash, a.created_at
+         FROM transfer_audit_logs a
+         LEFT JOIN users u ON u.id = a.actor_user_id
+         ORDER BY a.id DESC
+         LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit], |r| {
+        Ok(AuditLogEntry {
+            id: r.get(0)?,
+            transfer_id: r.get(1)?,
+            actor_user_id: r.get(2)?,
+            actor_username: r.get(3)?,
+            actor_ip: r.get(4)?,
+            action: r.get(5)?,
+            details: r.get(6)?,
+            prev_hash: r.get(7)?,
+            row_hash: r.get(8)?,
+            created_at: r.get(9)?,
+        })
+    })?;
+    rows.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,5 +917,24 @@ mod tests {
 
         // 3. Verify the tamper-evident audit hash chain is completely intact
         assert_eq!(verify_audit_chain(&conn).unwrap(), Ok(2)); // UPLOAD + SOFT_DELETED
+    }
+
+    #[test]
+    fn test_audit_log_append_only_triggers_and_chain_integrity() {
+        let conn = open_db(":memory:").unwrap();
+        log_audit_event(&conn, "t1", Some(1), "10.0.0.5", "UPLOAD", "First event").unwrap();
+        log_audit_event(&conn, "t1", Some(2), "10.0.0.6", "DOWNLOAD_OK", "Second event").unwrap();
+
+        assert_eq!(verify_audit_chain(&conn).unwrap(), Ok(2));
+
+        // UPDATE and DELETE on audit logs must be blocked by SQLite triggers
+        assert!(
+            conn.execute("UPDATE transfer_audit_logs SET details = 'tampered' WHERE id = 1", [])
+                .is_err()
+        );
+        assert!(
+            conn.execute("DELETE FROM transfer_audit_logs WHERE id = 1", [])
+                .is_err()
+        );
     }
 }

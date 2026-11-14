@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}دليل الاستخدام - FileDrop{% else %}User Manual - FileDrop{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h2>{% if is_rtl %}دليل استخدام نظام FileDrop الآمن{% else %}FileDrop Vault — User Manual{% endif %}</h2>
+
+  {% if is_rtl %}
+  <p class="muted">نظام داخلي آمن لتبادل الملفات المشفرة داخل الشبكة المحلية بدون إنترنت.</p>
+
+  <h3>1. تسجيل الدخول وتغيير اللغة</h3>
+  <ul>
+    <li>أدخل اسم المستخدم وكلمة المرور المخصصة لك في صفحة الدخول.</li>
+    <li>يمكنك التبديل بين اللغة <strong>العربية</strong> و<strong>English</strong> في أي وقت من الشريط العلوي.</li>
+    <li>يتم عرض عنوان الشبكة (<span class="mono">IP</span>) الخاص بجهازك في الشريط العلوي للتحقق الأمني.</li>
+  </ul>
+
+  <h3>2. إرسال ملف مشفّر</h3>
+  <ul>
+    <li>من لوحة التحكم، اختر الملف المطلوب (الحد الأقصى <strong>250 ميجابايت</strong>).</li>
+    <li>اختر <strong>نطاق الصلاحية</strong>:
+      <ul>
+        <li><strong>مستخدمون محددون:</strong> حدد المستلمين من القائمة.</li>
+        <li><strong>قسم كامل:</strong> اكتب اسم القسم المستهدف ليتمكن جميع أفراده من رؤية الملف.</li>
+        <li><strong>أي مستخدم لديه الرابط:</strong> يمكن لأي مستخدم مسجّل الدخول فتح رابط الملف.</li>
+      </ul>
+    </li>
+    <li><strong>رمز PIN (اختياري):</strong> أضف رمز حماية إضافي يطلبه النظام عند التنزيل.</li>
+    <li><strong>الصلاحية وأقصى عدد تنزيلات:</strong> حدد عدد الساعات قبل انتهاء الصلاحية، وعدد مرات التنزيل المسموح بها (مثل: 1 للحذف التلقائي بعد أول تنزيل).</li>
+  </ul>
+
+  <h3>3. قواعد الفحص الأمني التلقائي</h3>
+  <ul>
+    <li>يتم فحص نوع الملف الحقيقي (Magic Bytes) قبل التشفير والحفظ.</li>
+    <li>يُحظر رفع الملفات التنفيذية أو الخطرة مثل: <span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span> حتى لو تم تغيير امتدادها.</li>
+    <li>تُحفظ جميع الملفات على الخادم مشفرة بتقنية <strong>AES-256-GCM</strong>.</li>
+  </ul>
+
+  <h3>4. استلام وتنزيل الملفات</h3>
+  <ul>
+    <li>تظهر الملفات المرسلة إليك أو لقسمك في قسم <strong>الملفات الواردة</strong>، أو يمكنك فتح رابط المشاركة مباشرة (<span class="mono">/d/...</span>).</li>
+    <li>إذا كان الملف محمياً برمز PIN، أدخل الرمز للبدء في فك التشفير والتنزيل.</li>
+    <li><strong>تنبيه:</strong> إدخال رمز PIN خاطئ <strong>5 مرات</strong> يؤدي إلى قفل الملف تلقائياً لحمايته.</li>
+  </ul>
+
+  <h3>5. إدارة الملفات المرسلة وإلغاء الوصول</h3>
+  <ul>
+    <li>في قسم <strong>الملفات المرسلة</strong> يمكنك متابعة عدد التنزيلات وحالة كل ملف (<span class="badge badge-active">نشط</span> / <span class="badge badge-archived">مؤرشف</span> / <span class="badge badge-revoked">ملغي</span>).</li>
+    <li>اضغط <strong>إلغاء</strong> لإيقاف صلاحية أي ملف فوراً ومنع المستلمين من تنزيله.</li>
+  </ul>
+  {% else %}
+  <p class="muted">Offline-first encrypted file transfer portal for your local network.</p>
+
+  <h3>1. Signing In &amp; Language</h3>
+  <ul>
+    <li>Sign in with your assigned username and password.</li>
+    <li>Switch between <strong>English</strong> and <strong>العربية</strong> anytime from the top bar.</li>
+    <li>Your workstation <span class="mono">IP</span> is shown in the top bar for security verification.</li>
+  </ul>
+
+  <h3>2. Sending an Encrypted File</h3>
+  <ul>
+    <li>From the Dashboard, select a file (up to <strong>250 MB</strong>).</li>
+    <li>Choose the <strong>Visibility Mode</strong>:
+      <ul>
+        <li><strong>Specific Users:</strong> Check the allowed recipients.</li>
+        <li><strong>Department:</strong> Enter the target department name.</li>
+        <li><strong>Any Logged-in User with Link:</strong> Anyone signed in who has the <span class="mono">/d/...</span> link can access it.</li>
+      </ul>
+    </li>
+    <li><strong>Optional PIN:</strong> Require a transfer PIN before decryption and download.</li>
+    <li><strong>Expiry &amp; Max Downloads:</strong> Set how many hours the drop stays active and the maximum number of recipient downloads (e.g. <span class="mono">1</span> for burn-after-download).</li>
+  </ul>
+
+  <h3>3. Automatic Security Inspection</h3>
+  <ul>
+    <li>Every upload undergoes magic-byte inspection before encryption.</li>
+    <li>Dangerous executables and scripts (<span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span>) are automatically blocked, even if renamed.</li>
+    <li>All files are encrypted at rest with <strong>AES-256-GCM</strong>.</li>
+  </ul>
+
+  <h3>4. Receiving &amp; Downloading Files</h3>
+  <ul>
+    <li>Files shared with you or your department appear in <strong>Incoming Drops</strong>, or you can open a shared <span class="mono">/d/...</span> link directly.</li>
+    <li>If protected by a PIN, enter it to decrypt and download.</li>
+    <li><strong>Security Lock:</strong> <strong>5 failed PIN attempts</strong> automatically lock the transfer.</li>
+  </ul>
+
+  <h3>5. Managing Sent Drops &amp; Kill-Switch</h3>
+  <ul>
+    <li>Track download counts and status (<span class="badge badge-active">ACTIVE</span> / <span class="badge badge-archived">ARCHIVED</span> / <span class="badge badge-revoked">REVOKED</span>) in <strong>Sent Drops</strong>.</li>
+    <li>Click <strong>Revoke</strong> to immediately disable recipient access at any time.</li>
+  </ul>
+  {% endif %}
+
+  <div style="margin-top:1.25rem;">
+    <a class="btn btn-secondary" href="/">{% if is_rtl %}العودة إلى لوحة التحكم{% else %}Back to Dashboard{% endif %}</a>
+  </div>
+</div>
+{% endblock %}

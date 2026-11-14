@@ -123,6 +123,68 @@ pub fn verify_pin(pin: &str, stored_hash: &str) -> bool {
         .is_ok()
 }
 
+/// Signs a session token (`<user_id>.<exp_unix>.<sig_hex>`) using keyed SHA-256.
+pub fn sign_session_token(user_id: i64, exp_unix: i64, key: &[u8; 32]) -> String {
+    let payload = format!("{}.{}", user_id, exp_unix);
+    let sig = keyed_sha256(key, payload.as_bytes());
+    format!("{}.{}", payload, sig)
+}
+
+/// Verifies a signed session token and returns `user_id` if valid and unexpired.
+pub fn verify_session_token(token: &str, exp_now_unix: i64, key: &[u8; 32]) -> Option<i64> {
+    let mut parts = token.split('.');
+    let uid_str = parts.next()?;
+    let exp_str = parts.next()?;
+    let sig_hex = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let user_id: i64 = uid_str.parse().ok()?;
+    let exp_unix: i64 = exp_str.parse().ok()?;
+    if exp_unix < exp_now_unix {
+        return None;
+    }
+
+    let payload = format!("{}.{}", user_id, exp_unix);
+    let expected_sig = keyed_sha256(key, payload.as_bytes());
+    if constant_time_eq(sig_hex.as_bytes(), expected_sig.as_bytes()) {
+        Some(user_id)
+    } else {
+        None
+    }
+}
+
+fn keyed_sha256(key: &[u8; 32], msg: &[u8]) -> String {
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..32 {
+        ipad[i] ^= key[i];
+        opad[i] ^= key[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(msg);
+    let inner_hash = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_hash);
+    hex::encode(outer.finalize())
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
