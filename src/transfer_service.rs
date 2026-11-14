@@ -19,6 +19,8 @@ pub struct CreatedTransfer {
 
 pub enum UploadError {
     EmptyFile,
+    NoRecipients,
+    NoDepartments,
     ReadFailed(String),
     BlockedMalicious(String),
     EncryptFailed(String),
@@ -121,6 +123,12 @@ pub async fn process_multipart_upload(
 
     if file_bytes.is_empty() {
         return Err(UploadError::EmptyFile);
+    }
+    if visibility_mode == "specific_users" && recipient_ids.is_empty() {
+        return Err(UploadError::NoRecipients);
+    }
+    if visibility_mode == "department" && target_departments.is_empty() {
+        return Err(UploadError::NoDepartments);
     }
 
     let mime_type = match crypto::inspect_file(&filename, &file_bytes) {

@@ -96,6 +96,8 @@ pub async fn ui_upload_transfer(
         Err(UploadError::EmptyFile | UploadError::ReadFailed(_)) => {
             Redirect::to("/?err=empty_file").into_response()
         }
+        Err(UploadError::NoRecipients) => Redirect::to("/?err=no_recipients").into_response(),
+        Err(UploadError::NoDepartments) => Redirect::to("/?err=no_departments").into_response(),
         Err(UploadError::BlockedMalicious(_)) => Redirect::to("/?err=blocked_file").into_response(),
         Err(UploadError::EncryptFailed(_)) => Redirect::to("/?err=encrypt_failed").into_response(),
         Err(UploadError::DiskWriteFailed(_)) => Redirect::to("/?err=disk_error").into_response(),

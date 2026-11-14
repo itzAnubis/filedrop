@@ -72,6 +72,12 @@ pub async fn upload_transfer(
         Err(UploadError::EmptyFile) => {
             json_error(StatusCode::BAD_REQUEST, "Missing 'file' field in multipart upload")
         }
+        Err(UploadError::NoRecipients) => {
+            json_error(StatusCode::BAD_REQUEST, "At least one recipient must be selected")
+        }
+        Err(UploadError::NoDepartments) => {
+            json_error(StatusCode::BAD_REQUEST, "At least one department must be selected")
+        }
         Err(UploadError::ReadFailed(e)) => json_error(StatusCode::BAD_REQUEST, e),
         Err(UploadError::BlockedMalicious(r)) => json_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, r),
         Err(UploadError::EncryptFailed(e) | UploadError::DiskWriteFailed(e)) => {

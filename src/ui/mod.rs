@@ -66,6 +66,8 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
     }
     let msg = match raw.as_str() {
         "empty_file" => if is_rtl { "لا يمكن رفع ملف فارغ." } else { "Empty file cannot be uploaded." },
+        "no_recipients" => if is_rtl { "يرجى اختيار مستلم واحد على الأقل." } else { "Please select at least one recipient." },
+        "no_departments" => if is_rtl { "يرجى اختيار قسم واحد على الأقل." } else { "Please select at least one target department." },
         "blocked_file" => if is_rtl { "تم حظر الملف بواسطة الفحص الأمني." } else { "File blocked by security inspection." },
         "encrypt_failed" => if is_rtl { "فشل تشفير الملف." } else { "Encryption failed." },
         "disk_error" => if is_rtl { "خطأ في الكتابة على القرص." } else { "Disk write error." },
