@@ -57,6 +57,52 @@ struct AdminUsersTemplate {
     flash_err: Option<String>,
 }
 
+#[derive(Template)]
+#[template(path = "admin_stats.html")]
+struct AdminStatsTemplate {
+    is_rtl: bool,
+    client_ip: String,
+    current_user: Option<db::UserRecord>,
+    stats: db::CommandStats,
+    top_senders: Vec<db::TopSenderStat>,
+    dept_stats: Vec<db::DepartmentStat>,
+}
+
+pub async fn admin_stats_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/admin/stats").into_response();
+    };
+    if user.role != "admin" && user.role != "officer" {
+        return (StatusCode::FORBIDDEN, "Forbidden: Officer or Admin role required").into_response();
+    }
+
+    let conn = state.db.lock().unwrap();
+    let stats = db::get_command_stats(&conn).unwrap_or(db::CommandStats {
+        total_transfers: 0,
+        active_transfers: 0,
+        archived_transfers: 0,
+        revoked_transfers: 0,
+        total_downloads: 0,
+        blocked_malicious: 0,
+        total_bytes: 0,
+    });
+    let top_senders = db::list_top_senders(&conn, 15).unwrap_or_default();
+    let dept_stats = db::list_department_stats(&conn).unwrap_or_default();
+
+    render_html(AdminStatsTemplate {
+        is_rtl: is_rtl_request(&headers),
+        client_ip: extract_client_ip(&headers, addr),
+        current_user: Some(user),
+        stats,
+        top_senders,
+        dept_stats,
+    })
+}
+
 pub async fn admin_audit_page(
     State(state): State<AppState>,
     headers: HeaderMap,

@@ -37,6 +37,7 @@ fn build_router(state: AppState) -> Router {
         .route("/d/{id}/revoke", post(ui::ui_revoke_transfer))
         .route("/d/{id}/delete", post(ui::ui_soft_delete_transfer))
         .route("/admin/audit", get(ui::admin_audit_page))
+        .route("/admin/stats", get(ui::admin_stats_page))
         .route("/admin/users", get(ui::admin_users_page).post(ui::admin_create_user))
         .route("/admin/users/{id}/toggle", post(ui::admin_toggle_user))
         // JSON API routes

@@ -1,7 +1,9 @@
 pub mod admin;
 pub mod transfers;
 
-pub use admin::{admin_audit_page, admin_create_user, admin_toggle_user, admin_users_page};
+pub use admin::{
+    admin_audit_page, admin_create_user, admin_stats_page, admin_toggle_user, admin_users_page,
+};
 pub use transfers::{
     dashboard_page, drop_gate_page, ui_download_transfer, ui_revoke_transfer,
     ui_soft_delete_transfer, ui_upload_transfer,

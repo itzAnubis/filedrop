@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}لوحة الإحصائيات - FileDrop{% else %}Command Stats - FileDrop{% endif %}{% endblock %}
+
+{% block content %}
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">{% if is_rtl %}إجمالي الملفات المرسلة{% else %}Total Transfers{% endif %}</div>
+    <div class="kpi-value">{{ stats.total_transfers }}</div>
+    <div class="kpi-sub">{{ stats.display_total_size(is_rtl) }}</div>
+  </div>
+  <div class="kpi-card kpi-ok">
+    <div class="kpi-label">{% if is_rtl %}الملفات النشطة حالياً{% else %}Active Transfers{% endif %}</div>
+    <div class="kpi-value">{{ stats.active_transfers }}</div>
+    <div class="kpi-sub">{% if is_rtl %}مؤرشف: {{ stats.archived_transfers }} | ملغي: {{ stats.revoked_transfers }}{% else %}Archived: {{ stats.archived_transfers }} | Revoked: {{ stats.revoked_transfers }}{% endif %}</div>
+  </div>
+  <div class="kpi-card kpi-info">
+    <div class="kpi-label">{% if is_rtl %}إجمالي التنزيلات{% else %}Total Downloads{% endif %}</div>
+    <div class="kpi-value">{{ stats.total_downloads }}</div>
+    <div class="kpi-sub">{% if is_rtl %}عبر جميع المستخدمين{% else %}Across all users{% endif %}</div>
+  </div>
+  <div class="kpi-card kpi-danger">
+    <div class="kpi-label">{% if is_rtl %}محاولات ملفات خطرة محظورة{% else %}Blocked Malicious Files{% endif %}</div>
+    <div class="kpi-value">{{ stats.blocked_malicious }}</div>
+    <div class="kpi-sub">{% if is_rtl %}تم صدها بالفحص الأمني{% else %}Stopped by magic-byte check{% endif %}</div>
+  </div>
+</div>
+
+<div class="grid-2-equal">
+  <section class="card">
+    <h2>{% if is_rtl %}أكثر المرسلين نشاطاً{% else %}Top Senders{% endif %}</h2>
+    {% if top_senders.is_empty() %}
+    <p class="muted">{% if is_rtl %}لا توجد بيانات إرسال بعد.{% else %}No transfer data yet.{% endif %}</p>
+    {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{% if is_rtl %}المستخدم{% else %}User{% endif %}</th>
+            <th>{% if is_rtl %}القسم{% else %}Department{% endif %}</th>
+            <th>{% if is_rtl %}الملفات{% else %}Files{% endif %}</th>
+            <th>{% if is_rtl %}الحجم{% else %}Volume{% endif %}</th>
+            <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in top_senders %}
+          <tr>
+            <td><strong>{{ s.full_name }}</strong> <span class="muted mono">({{ s.username }})</span></td>
+            <td>{{ s.department }}</td>
+            <td class="mono"><strong>{{ s.files_sent }}</strong></td>
+            <td class="mono">{{ s.display_size(is_rtl) }}</td>
+            <td class="mono">{{ s.total_downloads }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>{% if is_rtl %}النشاط حسب القسم{% else %}Department Breakdown{% endif %}</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{% if is_rtl %}القسم{% else %}Department{% endif %}</th>
+            <th>{% if is_rtl %}المستخدمون{% else %}Users{% endif %}</th>
+            <th>{% if is_rtl %}الملفات المرسلة{% else %}Files Sent{% endif %}</th>
+            <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in dept_stats %}
+          <tr>
+            <td><strong>{{ d.department }}</strong></td>
+            <td class="mono">{{ d.user_count }}</td>
+            <td class="mono"><strong>{{ d.files_sent }}</strong></td>
+            <td class="mono">{{ d.total_downloads }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

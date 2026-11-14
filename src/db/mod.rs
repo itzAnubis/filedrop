@@ -4,10 +4,11 @@ pub mod users;
 
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
 pub use transfers::{
-    create_transfer, department_matches, get_transfer_gate_info, is_explicit_recipient,
-    list_recipient_inbox, list_sender_vault, list_transfer_recipients, record_recipient_download,
-    record_recipient_view, revoke_transfer, soft_delete_transfer, sync_archived_transfers,
-    NewTransfer, RecipientActivity, TransferGateInfo, TransferSummary,
+    create_transfer, department_matches, get_command_stats, get_transfer_gate_info,
+    is_explicit_recipient, list_department_stats, list_recipient_inbox, list_sender_vault,
+    list_top_senders, list_transfer_recipients, record_recipient_download, record_recipient_view,
+    revoke_transfer, soft_delete_transfer, sync_archived_transfers, CommandStats, DepartmentStat,
+    NewTransfer, RecipientActivity, TopSenderStat, TransferGateInfo, TransferSummary,
 };
 pub use users::{
     count_users, create_user, get_user_by_id, get_user_by_username, list_active_users,

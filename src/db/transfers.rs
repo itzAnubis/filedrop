@@ -94,6 +94,47 @@ pub struct RecipientActivity {
     pub download_count: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CommandStats {
+    pub total_transfers: i64,
+    pub active_transfers: i64,
+    pub archived_transfers: i64,
+    pub revoked_transfers: i64,
+    pub total_downloads: i64,
+    pub blocked_malicious: i64,
+    pub total_bytes: i64,
+}
+
+impl CommandStats {
+    pub fn display_total_size(&self, is_rtl: &bool) -> String {
+        format_size(self.total_bytes, *is_rtl)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TopSenderStat {
+    pub username: String,
+    pub full_name: String,
+    pub department: String,
+    pub files_sent: i64,
+    pub total_bytes: i64,
+    pub total_downloads: i64,
+}
+
+impl TopSenderStat {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        format_size(self.total_bytes, *is_rtl)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DepartmentStat {
+    pub department: String,
+    pub user_count: i64,
+    pub files_sent: i64,
+    pub total_downloads: i64,
+}
+
 pub struct NewTransfer<'a> {
     pub id: &'a str,
     pub sender_id: i64,
@@ -489,6 +530,87 @@ pub fn soft_delete_transfer(
     } else {
         Ok(false)
     }
+}
+
+pub fn get_command_stats(conn: &Connection) -> Result<CommandStats> {
+    sync_archived_transfers(conn)?;
+    let (total_transfers, active_transfers, archived_transfers, revoked_transfers, total_downloads, total_bytes) =
+        conn.query_row(
+            "SELECT
+                COUNT(*),
+                COALESCE(SUM(CASE WHEN revoked_at IS NULL AND archived_at IS NULL AND deleted_at IS NULL THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN archived_at IS NOT NULL AND revoked_at IS NULL AND deleted_at IS NULL THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN revoked_at IS NOT NULL AND deleted_at IS NULL THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(download_count), 0),
+                COALESCE(SUM(file_size_bytes), 0)
+             FROM transfers",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )?;
+
+    let blocked_malicious: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM transfer_audit_logs WHERE action = 'BLOCKED_MALICIOUS'",
+        [],
+        |r| r.get(0),
+    )?;
+
+    Ok(CommandStats {
+        total_transfers,
+        active_transfers,
+        archived_transfers,
+        revoked_transfers,
+        total_downloads,
+        blocked_malicious,
+        total_bytes,
+    })
+}
+
+pub fn list_top_senders(conn: &Connection, limit: i64) -> Result<Vec<TopSenderStat>> {
+    let mut stmt = conn.prepare(
+        "SELECT u.username, u.full_name, u.department,
+                COUNT(t.id) AS files_sent,
+                COALESCE(SUM(t.file_size_bytes), 0) AS total_bytes,
+                COALESCE(SUM(t.download_count), 0) AS total_downloads
+         FROM users u
+         LEFT JOIN transfers t ON t.sender_id = u.id
+         GROUP BY u.id
+         HAVING files_sent > 0
+         ORDER BY files_sent DESC, total_downloads DESC
+         LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![limit], |r| {
+        Ok(TopSenderStat {
+            username: r.get(0)?,
+            full_name: r.get(1)?,
+            department: r.get(2)?,
+            files_sent: r.get(3)?,
+            total_bytes: r.get(4)?,
+            total_downloads: r.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn list_department_stats(conn: &Connection) -> Result<Vec<DepartmentStat>> {
+    let mut stmt = conn.prepare(
+        "SELECT u.department,
+                COUNT(DISTINCT u.id) AS user_count,
+                COUNT(t.id) AS files_sent,
+                COALESCE(SUM(t.download_count), 0) AS total_downloads
+         FROM users u
+         LEFT JOIN transfers t ON t.sender_id = u.id
+         GROUP BY u.department
+         ORDER BY files_sent DESC, user_count DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(DepartmentStat {
+            department: r.get(0)?,
+            user_count: r.get(1)?,
+            files_sent: r.get(2)?,
+            total_downloads: r.get(3)?,
+        })
+    })?;
+    rows.collect()
 }
 
 #[cfg(test)]

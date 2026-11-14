@@ -20,6 +20,7 @@
       <a href="/">{% if is_rtl %}لوحة التحكم{% else %}Dashboard{% endif %}</a>
       <a href="/manual">{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}</a>
       {% if u.role == "admin" || u.role == "officer" %}
+      <a href="/admin/stats">{% if is_rtl %}الإحصائيات{% else %}Command Stats{% endif %}</a>
       <a href="/admin/audit">{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}</a>
       {% endif %}
       {% if u.role == "admin" %}
