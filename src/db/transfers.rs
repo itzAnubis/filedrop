@@ -279,6 +279,74 @@ pub fn revoke_transfer(
     }
 }
 
+pub fn archive_transfer(
+    conn: &Connection,
+    transfer_id: &str,
+    actor_user_id: i64,
+    actor_ip: &str,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE transfers
+         SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?1 AND sender_id = ?2
+           AND archived_at IS NULL AND revoked_at IS NULL AND deleted_at IS NULL",
+        params![transfer_id, actor_user_id],
+    )?;
+
+    if changed > 0 {
+        log_audit_event(
+            conn,
+            transfer_id,
+            Some(actor_user_id),
+            actor_ip,
+            "ARCHIVED_FOR_RECIPIENT",
+            "Sender manually archived transfer",
+        )?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+pub fn restore_transfer(
+    conn: &Connection,
+    transfer_id: &str,
+    actor_user_id: i64,
+    actor_ip: &str,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE transfers
+         SET archived_at = NULL,
+             expires_at = CASE
+                 WHEN expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+24 hours')
+                 ELSE expires_at
+             END,
+             max_downloads = CASE
+                 WHEN max_downloads IS NOT NULL AND recipient_downloads >= max_downloads
+                 THEN recipient_downloads + 1
+                 ELSE max_downloads
+             END
+         WHERE id = ?1 AND sender_id = ?2
+           AND archived_at IS NOT NULL AND revoked_at IS NULL AND deleted_at IS NULL",
+        params![transfer_id, actor_user_id],
+    )?;
+
+    if changed > 0 {
+        log_audit_event(
+            conn,
+            transfer_id,
+            Some(actor_user_id),
+            actor_ip,
+            "UPLOAD",
+            "Sender restored archived transfer",
+        )?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 pub fn get_transfer_gate_info(
     conn: &Connection,
     transfer_id: &str,

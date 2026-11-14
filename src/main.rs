@@ -34,6 +34,8 @@ fn build_router(state: AppState) -> Router {
         .route("/upload", post(ui::ui_upload_transfer))
         .route("/d/{id}", get(ui::drop_gate_page))
         .route("/d/{id}/download", post(ui::ui_download_transfer))
+        .route("/d/{id}/archive", post(ui::ui_archive_transfer))
+        .route("/d/{id}/restore", post(ui::ui_restore_transfer))
         .route("/d/{id}/revoke", post(ui::ui_revoke_transfer))
         .route("/d/{id}/delete", post(ui::ui_soft_delete_transfer))
         .route("/admin/audit", get(ui::admin_audit_page))

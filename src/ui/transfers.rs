@@ -270,6 +270,54 @@ pub async fn ui_revoke_transfer(
     StatusCode::OK.into_response()
 }
 
+pub async fn ui_archive_transfer(
+    State(state): State<AppState>,
+    Path(transfer_id): Path<String>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let actor_ip = extract_client_ip(&headers, addr);
+    let is_rtl = is_rtl_request(&headers);
+
+    let conn = state.db.lock().unwrap();
+    if !db::archive_transfer(&conn, &transfer_id, user.id, &actor_ip).unwrap_or(false) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let sent = db::list_sender_vault(&conn, user.id).unwrap_or_default();
+    if let Some(item) = sent.into_iter().find(|t| t.id == transfer_id) {
+        return render_html(SentRowTemplate { is_rtl, item });
+    }
+    StatusCode::OK.into_response()
+}
+
+pub async fn ui_restore_transfer(
+    State(state): State<AppState>,
+    Path(transfer_id): Path<String>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let actor_ip = extract_client_ip(&headers, addr);
+    let is_rtl = is_rtl_request(&headers);
+
+    let conn = state.db.lock().unwrap();
+    if !db::restore_transfer(&conn, &transfer_id, user.id, &actor_ip).unwrap_or(false) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let sent = db::list_sender_vault(&conn, user.id).unwrap_or_default();
+    if let Some(item) = sent.into_iter().find(|t| t.id == transfer_id) {
+        return render_html(SentRowTemplate { is_rtl, item });
+    }
+    StatusCode::OK.into_response()
+}
+
 pub async fn ui_soft_delete_transfer(
     State(state): State<AppState>,
     Path(transfer_id): Path<String>,

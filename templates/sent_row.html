@@ -29,11 +29,24 @@
         {% if is_rtl %}نسخ الرابط{% else %}Copy Link{% endif %}
       </button>
       {% if item.status == "ACTIVE" %}
+      <button class="btn btn-secondary btn-sm"
+              hx-post="/d/{{ item.id }}/archive"
+              hx-target="#sent-row-{{ item.id }}"
+              hx-swap="outerHTML">
+        {% if is_rtl %}أرشفة{% else %}Archive{% endif %}
+      </button>
       <button class="btn btn-danger btn-sm"
               hx-post="/d/{{ item.id }}/revoke"
               hx-target="#sent-row-{{ item.id }}"
               hx-swap="outerHTML">
         {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
+      </button>
+      {% else if item.status == "ARCHIVED" %}
+      <button class="btn btn-success btn-sm"
+              hx-post="/d/{{ item.id }}/restore"
+              hx-target="#sent-row-{{ item.id }}"
+              hx-swap="outerHTML">
+        {% if is_rtl %}استعادة{% else %}Restore{% endif %}
       </button>
       {% endif %}
       <button class="btn btn-secondary btn-sm"
