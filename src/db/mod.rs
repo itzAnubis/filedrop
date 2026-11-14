@@ -20,7 +20,8 @@ pub use transfers::{
 };
 pub use users::{
     count_users, create_user, get_user_by_id, get_user_by_username, list_active_users,
-    list_departments, list_users, set_user_active, UserRecord,
+    list_departments, list_users, normalize_departments, parse_departments, set_user_active,
+    update_user, UserRecord,
 };
 
 use rusqlite::{Connection, Result};

@@ -50,9 +50,10 @@ pub fn department_matches(target_department: Option<&str>, user_dept: &str) -> b
     let Some(raw) = target_department else {
         return false;
     };
+    let user_depts = crate::db::parse_departments(user_dept);
     raw.split(',')
         .map(str::trim)
-        .any(|d| !d.is_empty() && d == user_dept)
+        .any(|target| !target.is_empty() && user_depts.iter().any(|ud| ud.eq_ignore_ascii_case(target)))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -497,16 +498,12 @@ pub fn list_recipient_inbox(
            AND (t.max_downloads IS NULL OR t.recipient_downloads < t.max_downloads)
            AND (
                (t.visibility_mode = 'specific_users' AND tr.user_id = ?1)
-               OR (
-                   t.visibility_mode = 'department'
-                   AND (',' || REPLACE(COALESCE(t.target_department, ''), ' ', '') || ',')
-                       LIKE ('%,' || REPLACE(?2, ' ', '') || ',%')
-               )
+               OR t.visibility_mode = 'department'
            )
          ORDER BY t.created_at DESC",
     )?;
 
-    let rows = stmt.query_map(params![user_id, user_department], |row| {
+    let rows = stmt.query_map(params![user_id], |row| {
         Ok(TransferSummary {
             id: row.get(0)?,
             sender_id: row.get(1)?,
@@ -525,7 +522,17 @@ pub fn list_recipient_inbox(
         })
     })?;
 
-    rows.collect()
+    let mut out = Vec::new();
+    for item in rows {
+        let t = item?;
+        if t.visibility_mode == "department"
+            && !department_matches(t.target_department.as_deref(), user_department)
+        {
+            continue;
+        }
+        out.push(t);
+    }
+    Ok(out)
 }
 
 pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<TransferSummary>> {

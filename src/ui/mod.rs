@@ -3,7 +3,8 @@ pub mod drives;
 pub mod transfers;
 
 pub use admin::{
-    admin_audit_page, admin_create_user, admin_stats_page, admin_toggle_user, admin_users_page,
+    admin_audit_page, admin_create_user, admin_stats_page, admin_toggle_user, admin_update_user,
+    admin_users_page,
 };
 pub use drives::{
     create_drive_handler, drive_file_download_handler, drive_folder_page, drive_lock_handler,
@@ -71,6 +72,8 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "db_error" => if is_rtl { "خطأ في قاعدة البيانات أثناء إنشاء الملف." } else { "Database error creating transfer." },
         "user_created" => if is_rtl { "تم إنشاء حساب المستخدم بنجاح." } else { "User created successfully." },
         "user_create_failed" => if is_rtl { "فشل إنشاء المستخدم (قد يكون اسم المستخدم مكرراً)." } else { "Failed to create user (duplicate username?)." },
+        "user_updated" => if is_rtl { "تم تحديث بيانات المستخدم بنجاح." } else { "User updated successfully." },
+        "user_update_failed" => if is_rtl { "فشل تحديث بيانات المستخدم." } else { "Failed to update user." },
         "pw_hash_failed" => if is_rtl { "فشل تشفير كلمة المرور." } else { "Password hashing failed." },
         "self_disable" => if is_rtl { "لا يمكنك تعطيل حسابك الحالي." } else { "Cannot deactivate your own account." },
         "drive_created" => if is_rtl { "تم إنشاء المجلد المشترك بنجاح." } else { "Shared drive created successfully." },

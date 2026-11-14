@@ -17,7 +17,7 @@
 <div class="grid-2">
   <section class="card">
     <h2>{% if is_rtl %}إضافة مستخدم جديد{% else %}Create New User{% endif %}</h2>
-    <form method="post" action="/admin/users">
+    <form method="post" action="/admin/users" onsubmit="syncCreateDepts()">
       <div class="form-group">
         <label for="username">{% if is_rtl %}اسم المستخدم{% else %}Username{% endif %}</label>
         <input id="username" name="username" type="text" required>
@@ -27,17 +27,19 @@
         <input id="full_name" name="full_name" type="text" required>
       </div>
       <div class="form-group">
-        <label for="department">{% if is_rtl %}القسم{% else %}Department{% endif %}</label>
-        <select id="department" name="department" onchange="toggleNewDept(this.value)">
+        <label>{% if is_rtl %}الأقسام (يمكن اختيار أكثر من قسم){% else %}Departments (multi-select){% endif %}</label>
+        <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.35rem;">
           {% for dept in departments %}
-          <option value="{{ dept }}">{{ dept }}</option>
+          <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--surface-2);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:var(--radius);font-size:0.84rem;cursor:pointer;">
+            <input type="checkbox" class="create-dept-cb" value="{{ dept }}"> {{ dept }}
+          </label>
           {% endfor %}
-          <option value="__new__">{% if is_rtl %}+ إضافة قسم جديد...{% else %}+ Add new department...{% endif %}</option>
-        </select>
+        </div>
+        <input type="hidden" name="departments" id="create-depts-hidden">
       </div>
-      <div class="form-group" id="new-dept-group" style="display:none;">
-        <label for="new_department">{% if is_rtl %}اسم القسم الجديد{% else %}New Department Name{% endif %}</label>
-        <input id="new_department" name="new_department" type="text" placeholder="e.g. Operations">
+      <div class="form-group">
+        <label for="create_new_department">{% if is_rtl %}إضافة قسم جديد (اختياري، افصل بفاصلة){% else %}Add New Department(s) (optional, comma-separated){% endif %}</label>
+        <input id="create_new_department" name="new_department" type="text" placeholder="e.g. Operations, Intelligence">
       </div>
       <div class="form-group">
         <label for="role">{% if is_rtl %}الدور{% else %}Role{% endif %}</label>
@@ -70,7 +72,7 @@
             <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
             <th>{% if is_rtl %}المستخدم{% else %}Username{% endif %}</th>
             <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
-            <th>{% if is_rtl %}القسم{% else %}Dept{% endif %}</th>
+            <th>{% if is_rtl %}الأقسام{% else %}Departments{% endif %}</th>
             <th>{% if is_rtl %}الدور{% else %}Role{% endif %}</th>
             <th>IP</th>
             <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
@@ -83,7 +85,7 @@
             <td class="mono">{{ u.id }}</td>
             <td class="mono">{{ u.username }}</td>
             <td>{{ u.full_name }}</td>
-            <td>{{ u.department }}</td>
+            <td style="font-size:0.84rem;">{{ u.department }}</td>
             <td><span class="badge badge-pin">{{ u.role }}</span></td>
             <td class="mono">{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}-{% endmatch %}</td>
             <td>
@@ -93,7 +95,19 @@
               <span class="badge badge-revoked">{% if is_rtl %}معطّل{% else %}DISABLED{% endif %}</span>
               {% endif %}
             </td>
-            <td>
+            <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                data-id="{{ u.id }}"
+                data-username="{{ u.username }}"
+                data-fullname="{{ u.full_name }}"
+                data-depts="{{ u.department }}"
+                data-role="{{ u.role }}"
+                data-ip="{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}{% endmatch %}"
+                onclick="openEditUser(this)">
+                {% if is_rtl %}تعديل{% else %}Edit{% endif %}
+              </button>
               <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
                 <button type="submit" class="btn btn-secondary btn-sm">
                   {% if u.is_active %}
@@ -112,12 +126,110 @@
   </section>
 </div>
 
+<!-- Edit User / Reset Password Panel -->
+<section class="card" id="edit-user-card" style="display:none;margin-top:1rem;border:2px solid var(--primary);">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+    <h2 style="margin:0;">
+      {% if is_rtl %}تعديل بيانات المستخدم:{% else %}Edit User:{% endif %}
+      <span id="edit-username-label" class="mono"></span>
+    </h2>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditUser()">
+      {% if is_rtl %}إغلاق{% else %}Close{% endif %}
+    </button>
+  </div>
+
+  <form id="edit-user-form" method="post" action="" onsubmit="syncEditDepts()">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.85rem;">
+      <div class="form-group">
+        <label for="edit_full_name">{% if is_rtl %}الاسم الكامل{% else %}Full Name{% endif %}</label>
+        <input id="edit_full_name" name="full_name" type="text" required>
+      </div>
+      <div class="form-group">
+        <label for="edit_role">{% if is_rtl %}الدور{% else %}Role{% endif %}</label>
+        <select id="edit_role" name="role">
+          <option value="user">{% if is_rtl %}مستخدم{% else %}user{% endif %}</option>
+          <option value="officer">{% if is_rtl %}ضابط / مراقب{% else %}officer{% endif %}</option>
+          <option value="admin">{% if is_rtl %}مدير النظام{% else %}admin{% endif %}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="edit_bound_ip">{% if is_rtl %}IP الجهاز المقيد (اختياري){% else %}Bound Workstation IP (optional){% endif %}</label>
+        <input id="edit_bound_ip" name="bound_ip" type="text" placeholder="192.168.1.50">
+      </div>
+      <div class="form-group">
+        <label for="edit_new_password">{% if is_rtl %}كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية){% else %}Reset Password (leave blank to keep current){% endif %}</label>
+        <input id="edit_new_password" name="new_password" type="password" minlength="6" placeholder="••••••••">
+      </div>
+    </div>
+
+    <div class="form-group" style="margin-top:0.5rem;">
+      <label>{% if is_rtl %}الأقسام (يمكن اختيار أكثر من قسم){% else %}Departments (multi-select){% endif %}</label>
+      <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.35rem;">
+        {% for dept in departments %}
+        <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--surface-2);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:var(--radius);font-size:0.84rem;cursor:pointer;">
+          <input type="checkbox" class="edit-dept-cb" value="{{ dept }}"> {{ dept }}
+        </label>
+        {% endfor %}
+      </div>
+      <input type="hidden" name="departments" id="edit-depts-hidden">
+    </div>
+
+    <div class="form-group">
+      <label for="edit_new_department">{% if is_rtl %}إضافة قسم جديد (اختياري، افصل بفاصلة){% else %}Add New Department(s) (optional, comma-separated){% endif %}</label>
+      <input id="edit_new_department" name="new_department" type="text" placeholder="e.g. Operations">
+    </div>
+
+    <div style="display:flex;gap:0.5rem;justify-content:flex-end;">
+      <button type="button" class="btn btn-secondary" onclick="closeEditUser()">
+        {% if is_rtl %}إلغاء{% else %}Cancel{% endif %}
+      </button>
+      <button type="submit" class="btn btn-primary">
+        {% if is_rtl %}حفظ التغييرات{% else %}Save Changes{% endif %}
+      </button>
+    </div>
+  </form>
+</section>
+
 <script>
-function toggleNewDept(val) {
-  const grp = document.getElementById('new-dept-group');
-  const inp = document.getElementById('new_department');
-  grp.style.display = (val === '__new__') ? 'block' : 'none';
-  inp.required = (val === '__new__');
+function syncCreateDepts() {
+  const checked = Array.from(document.querySelectorAll('.create-dept-cb:checked')).map(cb => cb.value);
+  document.getElementById('create-depts-hidden').value = checked.join(',');
+}
+
+function syncEditDepts() {
+  const checked = Array.from(document.querySelectorAll('.edit-dept-cb:checked')).map(cb => cb.value);
+  document.getElementById('edit-depts-hidden').value = checked.join(',');
+}
+
+function openEditUser(btn) {
+  const id = btn.dataset.id;
+  const username = btn.dataset.username;
+  const fullName = btn.dataset.fullname;
+  const deptsRaw = btn.dataset.depts || '';
+  const role = btn.dataset.role || 'user';
+  const ip = btn.dataset.ip || '';
+
+  const userDepts = deptsRaw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+
+  document.getElementById('edit-username-label').textContent = username;
+  document.getElementById('edit-user-form').action = '/admin/users/' + id + '/update';
+  document.getElementById('edit_full_name').value = fullName;
+  document.getElementById('edit_role').value = role;
+  document.getElementById('edit_bound_ip').value = ip;
+  document.getElementById('edit_new_password').value = '';
+  document.getElementById('edit_new_department').value = '';
+
+  document.querySelectorAll('.edit-dept-cb').forEach(cb => {
+    cb.checked = userDepts.includes(cb.value.trim().toLowerCase());
+  });
+
+  const card = document.getElementById('edit-user-card');
+  card.style.display = 'block';
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeEditUser() {
+  document.getElementById('edit-user-card').style.display = 'none';
 }
 </script>
 {% endblock %}

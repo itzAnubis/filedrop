@@ -23,13 +23,30 @@ pub struct AuditQuery {
 pub struct CreateUserForm {
     pub username: String,
     pub full_name: String,
+    #[serde(default)]
     pub department: String,
+    #[serde(default)]
+    pub departments: String,
     #[serde(default)]
     pub new_department: String,
     pub role: String,
     #[serde(default)]
     pub bound_ip: String,
     pub password: String,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateUserForm {
+    pub full_name: String,
+    #[serde(default)]
+    pub departments: String,
+    #[serde(default)]
+    pub new_department: String,
+    pub role: String,
+    #[serde(default)]
+    pub bound_ip: String,
+    #[serde(default)]
+    pub new_password: String,
 }
 
 #[derive(Template)]
@@ -196,11 +213,8 @@ pub async fn admin_create_user(
         Some(form.bound_ip.trim())
     };
 
-    let resolved_dept = if form.department == "__new__" {
-        form.new_department.trim()
-    } else {
-        form.department.trim()
-    };
+    let combined_depts = format!("{},{},{}", form.departments, form.department, form.new_department);
+    let resolved_dept = db::normalize_departments(&combined_depts);
 
     if resolved_dept.is_empty() {
         return Redirect::to("/admin/users?err=user_create_failed").into_response();
@@ -211,13 +225,72 @@ pub async fn admin_create_user(
         &conn,
         form.username.trim(),
         form.full_name.trim(),
-        resolved_dept,
+        &resolved_dept,
         role,
         bound_ip,
         &pw_hash,
     ) {
         Ok(_) => Redirect::to("/admin/users?ok=user_created").into_response(),
         Err(_) => Redirect::to("/admin/users?err=user_create_failed").into_response(),
+    }
+}
+
+pub async fn admin_update_user(
+    State(state): State<AppState>,
+    Path(target_id): Path<i64>,
+    headers: HeaderMap,
+    Form(form): Form<UpdateUserForm>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    if user.role != "admin" {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+
+    let full_name = form.full_name.trim();
+    if full_name.is_empty() {
+        return Redirect::to("/admin/users?err=user_update_failed").into_response();
+    }
+
+    let combined_depts = format!("{},{}", form.departments, form.new_department);
+    let resolved_dept = db::normalize_departments(&combined_depts);
+    if resolved_dept.is_empty() {
+        return Redirect::to("/admin/users?err=user_update_failed").into_response();
+    }
+
+    let role = match form.role.as_str() {
+        "admin" | "officer" | "user" => form.role.as_str(),
+        _ => "user",
+    };
+
+    let bound_ip = if form.bound_ip.trim().is_empty() {
+        None
+    } else {
+        Some(form.bound_ip.trim())
+    };
+
+    let new_pw_hash = if !form.new_password.trim().is_empty() {
+        match crypto::hash_pin(form.new_password.trim()) {
+            Ok(h) => Some(h),
+            Err(_) => return Redirect::to("/admin/users?err=pw_hash_failed").into_response(),
+        }
+    } else {
+        None
+    };
+
+    let conn = state.db.lock().unwrap();
+    match db::update_user(
+        &conn,
+        target_id,
+        full_name,
+        &resolved_dept,
+        role,
+        bound_ip,
+        new_pw_hash.as_deref(),
+    ) {
+        Ok(true) => Redirect::to("/admin/users?ok=user_updated").into_response(),
+        _ => Redirect::to("/admin/users?err=user_update_failed").into_response(),
     }
 }
 

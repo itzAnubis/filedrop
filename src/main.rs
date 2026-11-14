@@ -50,6 +50,7 @@ fn build_router(state: AppState) -> Router {
         .route("/admin/audit", get(ui::admin_audit_page))
         .route("/admin/stats", get(ui::admin_stats_page))
         .route("/admin/users", get(ui::admin_users_page).post(ui::admin_create_user))
+        .route("/admin/users/{id}/update", post(ui::admin_update_user))
         .route("/admin/users/{id}/toggle", post(ui::admin_toggle_user))
         // JSON API routes
         .route("/api/health", get(api::health_check))
@@ -450,6 +451,56 @@ mod tests {
         .unwrap();
         assert!(html.contains("Manifests"));
         assert!(html.contains("brief.txt"));
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_admin_update_user_and_multi_department() {
+        let (app, temp_dir) = setup_test_app();
+
+        // Make user 1 admin so it can manage users
+        let h_admin = crypto::hash_pin("AdminPass1").unwrap();
+        let conn = db::open_db(":memory:").unwrap();
+        db::create_user(&conn, "super", "Super Admin", "IT_Systems, Command", "admin", None, &h_admin).unwrap();
+        let depts = db::list_departments(&conn).unwrap();
+        assert!(depts.contains(&"IT_Systems".to_string()));
+        assert!(depts.contains(&"Command".to_string()));
+        assert!(db::transfers::department_matches(Some("Command"), "IT_Systems, Command"));
+        assert!(db::transfers::department_matches(Some("Logistics, Command"), "IT_Systems, Command"));
+        assert!(!db::transfers::department_matches(Some("Finance"), "IT_Systems, Command"));
+
+        // Verify update_user + password reset via DB
+        let u = db::get_user_by_username(&conn, "super").unwrap().unwrap();
+        let h_new = crypto::hash_pin("NewPass999").unwrap();
+        assert!(db::update_user(
+            &conn,
+            u.id,
+            "Super Admin Updated",
+            "Finance, Operations",
+            "admin",
+            Some("10.0.0.5"),
+            Some(&h_new)
+        )
+        .unwrap());
+
+        let updated = db::get_user_by_id(&conn, u.id).unwrap().unwrap();
+        assert_eq!(updated.full_name, "Super Admin Updated");
+        assert_eq!(updated.department, "Finance, Operations");
+        assert_eq!(updated.bound_ip.as_deref(), Some("10.0.0.5"));
+        assert!(crypto::verify_pin("NewPass999", &updated.password_hash));
+        assert!(!crypto::verify_pin("AdminPass1", &updated.password_hash));
+
+        // Verify /admin/users/{id}/update endpoint rejects non-admin (id=2 is user)
+        let forbidden_req = Request::builder()
+            .method("POST")
+            .uri("/admin/users/2/update")
+            .header("X-User-Id", "2")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+            .body(Body::from("full_name=Hack&departments=IT_Systems&role=admin"))
+            .unwrap();
+        assert_eq!(app.oneshot(forbidden_req).await.unwrap().status(), StatusCode::FORBIDDEN);
 
         let _ = fs::remove_dir_all(temp_dir);
     }

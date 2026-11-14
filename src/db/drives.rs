@@ -367,26 +367,35 @@ pub fn resolve_user_drive_role(
         return Ok(Some(DriveRole::Manager));
     }
 
+    let user_depts = crate::db::parse_departments(&user.department);
     let mut stmt = conn.prepare(
-        "SELECT role FROM shared_drive_access
-         WHERE drive_id = ?1
-           AND (
-             (subject_type = 'user' AND subject_id = ?2)
-             OR (subject_type = 'department' AND LOWER(subject_id) = LOWER(?3))
-           )",
+        "SELECT subject_type, subject_id, role FROM shared_drive_access WHERE drive_id = ?1",
     )?;
 
-    let rows = stmt.query_map(params![drive_id, user.id.to_string(), user.department], |row| {
-        row.get::<_, String>(0)
+    let rows = stmt.query_map(params![drive_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
     })?;
 
+    let uid_str = user.id.to_string();
     let mut best: Option<DriveRole> = None;
-    for r in rows.flatten() {
-        if let Some(parsed) = DriveRole::from_str(&r) {
-            best = Some(match best {
-                Some(prev) if prev >= parsed => prev,
-                _ => parsed,
-            });
+    for item in rows.flatten() {
+        let (subj_type, subj_id, role_str) = item;
+        let matches = match subj_type.as_str() {
+            "user" => subj_id == uid_str,
+            "department" => user_depts.iter().any(|d| d.eq_ignore_ascii_case(&subj_id)),
+            _ => false,
+        };
+        if matches {
+            if let Some(parsed) = DriveRole::from_str(&role_str) {
+                best = Some(match best {
+                    Some(prev) if prev >= parsed => prev,
+                    _ => parsed,
+                });
+            }
         }
     }
     Ok(best)

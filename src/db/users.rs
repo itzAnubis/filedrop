@@ -107,10 +107,59 @@ pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Resu
     Ok(changed > 0)
 }
 
+pub fn parse_departments(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() && !out.iter().any(|d: &String| d.eq_ignore_ascii_case(trimmed)) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+pub fn normalize_departments(raw: &str) -> String {
+    parse_departments(raw).join(", ")
+}
+
+pub fn update_user(
+    conn: &Connection,
+    user_id: i64,
+    full_name: &str,
+    department: &str,
+    role: &str,
+    bound_ip: Option<&str>,
+    new_password_hash: Option<&str>,
+) -> Result<bool> {
+    let changed = if let Some(pw_hash) = new_password_hash {
+        conn.execute(
+            "UPDATE users
+             SET full_name = ?1, department = ?2, role = ?3, bound_ip = ?4, password_hash = ?5
+             WHERE id = ?6",
+            params![full_name, department, role, bound_ip, pw_hash, user_id],
+        )?
+    } else {
+        conn.execute(
+            "UPDATE users
+             SET full_name = ?1, department = ?2, role = ?3, bound_ip = ?4
+             WHERE id = ?5",
+            params![full_name, department, role, bound_ip, user_id],
+        )?
+    };
+    Ok(changed > 0)
+}
+
 pub fn list_departments(conn: &Connection) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT department FROM users WHERE TRIM(department) != '' ORDER BY department ASC",
-    )?;
-    let rows = stmt.query_map([], |r| r.get(0))?;
-    rows.collect()
+    let mut stmt = conn.prepare("SELECT department FROM users WHERE TRIM(department) != ''")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut depts = Vec::new();
+    for row in rows {
+        for d in parse_departments(&row?) {
+            if !depts.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&d)) {
+                depts.push(d);
+            }
+        }
+    }
+    depts.sort_by_key(|d| d.to_ascii_lowercase());
+    Ok(depts)
 }
