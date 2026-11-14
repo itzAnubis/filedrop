@@ -1,0 +1,150 @@
+pub mod audit;
+pub mod transfers;
+pub mod users;
+
+pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
+pub use transfers::{
+    create_transfer, get_transfer_gate_info, is_explicit_recipient, list_recipient_inbox,
+    list_sender_vault, list_transfer_recipients, record_recipient_download, record_recipient_view,
+    revoke_transfer, soft_delete_transfer, sync_archived_transfers, NewTransfer, RecipientActivity,
+    TransferGateInfo, TransferSummary,
+};
+pub use users::{
+    count_users, create_user, get_user_by_id, get_user_by_username, list_active_users, list_users,
+    set_user_active, UserRecord,
+};
+
+use rusqlite::{Connection, Result};
+
+/// Opens a hardened SQLite connection (file path or ":memory:" for unit tests).
+pub fn open_db(path: &str) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+
+    conn.execute_batch(
+        "
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = FULL;
+        PRAGMA foreign_keys = ON;
+        PRAGMA secure_delete = ON;
+        PRAGMA busy_timeout = 5000;
+        PRAGMA temp_store = MEMORY;
+        ",
+    )?;
+
+    init_schema(&conn)?;
+    Ok(conn)
+}
+
+/// Creates STRICT tables, constraints, indexes, and zero-hard-delete triggers.
+pub fn init_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS users (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            username        TEXT NOT NULL UNIQUE,
+            full_name       TEXT NOT NULL,
+            department      TEXT NOT NULL,
+            role            TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'officer', 'admin')),
+            bound_ip        TEXT,
+            password_hash   TEXT NOT NULL,
+            is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+            created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS transfers (
+            id                  TEXT PRIMARY KEY,
+            sender_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            sender_ip           TEXT NOT NULL,
+            original_filename   TEXT NOT NULL,
+            mime_type           TEXT NOT NULL,
+            file_size_bytes     INTEGER NOT NULL CHECK (file_size_bytes > 0),
+            stored_blob_name    TEXT NOT NULL UNIQUE,
+            sha256_hash         TEXT NOT NULL,
+            nonce_hex           TEXT NOT NULL,
+            is_sanitized        INTEGER NOT NULL DEFAULT 0 CHECK (is_sanitized IN (0, 1)),
+            visibility_mode     TEXT NOT NULL CHECK (visibility_mode IN ('specific_users', 'department', 'link_only')),
+            target_department   TEXT,
+            pin_hash            TEXT,
+            failed_pin_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_pin_attempts >= 0),
+            is_locked           INTEGER NOT NULL DEFAULT 0 CHECK (is_locked IN (0, 1)),
+            max_downloads       INTEGER CHECK (max_downloads IS NULL OR max_downloads > 0),
+            download_count      INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
+            note                TEXT,
+            expires_at          TEXT NOT NULL,
+            archived_at         TEXT,
+            revoked_at          TEXT,
+            deleted_at          TEXT,
+            deleted_by          INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+            created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            CHECK (visibility_mode != 'department' OR target_department IS NOT NULL)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS transfer_recipients (
+            transfer_id     TEXT NOT NULL REFERENCES transfers(id) ON DELETE RESTRICT,
+            user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            first_viewed_at TEXT,
+            downloaded_at   TEXT,
+            download_count  INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
+            PRIMARY KEY (transfer_id, user_id)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS transfer_audit_logs (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            transfer_id     TEXT NOT NULL,
+            actor_user_id   INTEGER,
+            actor_ip        TEXT NOT NULL,
+            action          TEXT NOT NULL CHECK (action IN (
+                'UPLOAD', 'VIEW', 'DOWNLOAD_OK', 'DOWNLOAD_FAIL_PW',
+                'LOCKED_BRUTE_FORCE', 'ARCHIVED_FOR_RECIPIENT', 'REVOKED',
+                'SOFT_DELETED', 'BLOCKED_MALICIOUS'
+            )),
+            details         TEXT NOT NULL DEFAULT '',
+            prev_hash       TEXT NOT NULL,
+            row_hash        TEXT NOT NULL,
+            created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TRIGGER IF NOT EXISTS trg_users_no_delete
+        BEFORE DELETE ON users
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Hard deletes on users are disabled; set is_active = 0');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_transfers_no_delete
+        BEFORE DELETE ON transfers
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Hard deletes on transfers are disabled; use soft delete');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_recipients_no_delete
+        BEFORE DELETE ON transfer_recipients
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Recipient allow-list records cannot be hard-deleted');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_audit_no_update
+        BEFORE UPDATE ON transfer_audit_logs
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Audit logs are append-only and cannot be updated');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
+        BEFORE DELETE ON transfer_audit_logs
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Audit logs are append-only and cannot be deleted');
+        END;
+
+        CREATE INDEX IF NOT EXISTS idx_transfers_sender ON transfers(sender_id, deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_transfers_dept ON transfers(target_department, expires_at);
+        CREATE INDEX IF NOT EXISTS idx_audit_transfer ON transfer_audit_logs(transfer_id);
+        ",
+    )?;
+
+    let _ = conn.execute(
+        "ALTER TABLE transfer_recipients ADD COLUMN download_count INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN note TEXT", []);
+
+    Ok(())
+}

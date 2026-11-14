@@ -1,0 +1,183 @@
+use super::{render_html, translate_flash, DashboardQuery};
+use crate::{
+    auth::{extract_auth_user, extract_client_ip, is_rtl_request},
+    crypto, db,
+    state::AppState,
+};
+use askama::Template;
+use axum::{
+    extract::{ConnectInfo, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+    Form,
+};
+use serde::Deserialize;
+use std::net::SocketAddr;
+
+#[derive(Deserialize, Default)]
+pub struct AuditQuery {
+    pub action: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct CreateUserForm {
+    pub username: String,
+    pub full_name: String,
+    pub department: String,
+    pub role: String,
+    #[serde(default)]
+    pub bound_ip: String,
+    pub password: String,
+}
+
+#[derive(Template)]
+#[template(path = "admin_audit.html")]
+struct AdminAuditTemplate {
+    is_rtl: bool,
+    client_ip: String,
+    current_user: Option<db::UserRecord>,
+    chain_ok: bool,
+    verified_count: usize,
+    corrupt_id: i64,
+    selected_action: String,
+    logs: Vec<db::AuditLogEntry>,
+}
+
+#[derive(Template)]
+#[template(path = "admin_users.html")]
+struct AdminUsersTemplate {
+    is_rtl: bool,
+    client_ip: String,
+    current_user: Option<db::UserRecord>,
+    users: Vec<db::UserRecord>,
+    flash_ok: Option<String>,
+    flash_err: Option<String>,
+}
+
+pub async fn admin_audit_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Query(q): Query<AuditQuery>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/admin/audit").into_response();
+    };
+    if user.role != "admin" && user.role != "officer" {
+        return (StatusCode::FORBIDDEN, "Forbidden: Officer or Admin role required").into_response();
+    }
+
+    let selected_action = q.action.unwrap_or_default();
+    let conn = state.db.lock().unwrap();
+    let (chain_ok, verified_count, corrupt_id) = match db::verify_audit_chain(&conn) {
+        Ok(Ok(count)) => (true, count, 0),
+        Ok(Err(id)) => (false, 0, id),
+        Err(_) => (false, 0, -1),
+    };
+    let mut logs = db::list_audit_logs(&conn, 250).unwrap_or_default();
+    if !selected_action.is_empty() {
+        logs.retain(|l| l.action == selected_action);
+    }
+
+    render_html(AdminAuditTemplate {
+        is_rtl: is_rtl_request(&headers),
+        client_ip: extract_client_ip(&headers, addr),
+        current_user: Some(user),
+        chain_ok,
+        verified_count,
+        corrupt_id,
+        selected_action,
+        logs,
+    })
+}
+
+pub async fn admin_users_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Query(q): Query<DashboardQuery>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/admin/users").into_response();
+    };
+    if user.role != "admin" {
+        return (StatusCode::FORBIDDEN, "Forbidden: Admin role required").into_response();
+    }
+
+    let is_rtl = is_rtl_request(&headers);
+    let conn = state.db.lock().unwrap();
+    let users = db::list_users(&conn).unwrap_or_default();
+
+    render_html(AdminUsersTemplate {
+        is_rtl,
+        client_ip: extract_client_ip(&headers, addr),
+        current_user: Some(user),
+        users,
+        flash_ok: translate_flash(q.ok, is_rtl),
+        flash_err: translate_flash(q.err, is_rtl),
+    })
+}
+
+pub async fn admin_create_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<CreateUserForm>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    if user.role != "admin" {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+
+    let role = match form.role.as_str() {
+        "admin" | "officer" | "user" => form.role.as_str(),
+        _ => "user",
+    };
+
+    let Ok(pw_hash) = crypto::hash_pin(&form.password) else {
+        return Redirect::to("/admin/users?err=pw_hash_failed").into_response();
+    };
+
+    let bound_ip = if form.bound_ip.trim().is_empty() {
+        None
+    } else {
+        Some(form.bound_ip.trim())
+    };
+
+    let conn = state.db.lock().unwrap();
+    match db::create_user(
+        &conn,
+        form.username.trim(),
+        form.full_name.trim(),
+        form.department.trim(),
+        role,
+        bound_ip,
+        &pw_hash,
+    ) {
+        Ok(_) => Redirect::to("/admin/users?ok=user_created").into_response(),
+        Err(_) => Redirect::to("/admin/users?err=user_create_failed").into_response(),
+    }
+}
+
+pub async fn admin_toggle_user(
+    State(state): State<AppState>,
+    Path(target_id): Path<i64>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    if user.role != "admin" {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    if user.id == target_id {
+        return Redirect::to("/admin/users?err=self_disable").into_response();
+    }
+
+    let conn = state.db.lock().unwrap();
+    if let Ok(Some(target)) = db::get_user_by_id(&conn, target_id) {
+        let _ = db::set_user_active(&conn, target_id, !target.is_active);
+    }
+    Redirect::to("/admin/users").into_response()
+}

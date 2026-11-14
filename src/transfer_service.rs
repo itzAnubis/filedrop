@@ -1,0 +1,345 @@
+use crate::{crypto, db, state::AppState};
+use axum::{
+    extract::Multipart,
+    http::{header, StatusCode},
+    response::Response,
+};
+use chrono::{Duration, Utc};
+use rusqlite::params;
+use std::fs;
+use uuid::Uuid;
+
+pub struct CreatedTransfer {
+    pub id: String,
+    pub original_filename: String,
+    pub mime_type: String,
+    pub sha256_hash: String,
+    pub expires_at: String,
+}
+
+pub enum UploadError {
+    EmptyFile,
+    ReadFailed(String),
+    BlockedMalicious(String),
+    EncryptFailed(String),
+    DiskWriteFailed(String),
+    DbFailed(String),
+}
+
+pub enum DownloadError {
+    UnauthorizedUser,
+    NotFound,
+    Gone(String),
+    Forbidden,
+    Locked,
+    InvalidPin,
+    MissingBlob,
+    DecryptFailed(String),
+}
+
+/// Parses multipart upload, inspects magic bytes, encrypts with AES-256-GCM, and saves to DB.
+pub async fn process_multipart_upload(
+    state: &AppState,
+    sender_id: i64,
+    sender_ip: &str,
+    mut multipart: Multipart,
+) -> Result<CreatedTransfer, UploadError> {
+    let mut filename = String::new();
+    let mut file_bytes: Vec<u8> = Vec::new();
+    let mut visibility_mode = "specific_users".to_string();
+    let mut target_department: Option<String> = None;
+    let mut recipient_ids: Vec<i64> = Vec::new();
+    let mut pin: Option<String> = None;
+    let mut note: Option<String> = None;
+    let mut max_downloads: Option<i64> = None;
+    let mut expires_in_hours: i64 = 24;
+
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "file" => {
+                filename = field.file_name().unwrap_or("upload.bin").to_string();
+                file_bytes = field
+                    .bytes()
+                    .await
+                    .map_err(|e| UploadError::ReadFailed(e.to_string()))?
+                    .to_vec();
+            }
+            "visibility_mode" => {
+                if let Ok(v) = field.text().await {
+                    visibility_mode = v;
+                }
+            }
+            "target_department" => {
+                if let Ok(v) = field.text().await {
+                    if !v.trim().is_empty() {
+                        target_department = Some(v.trim().to_string());
+                    }
+                }
+            }
+            "recipient_ids" => {
+                if let Ok(v) = field.text().await {
+                    for s in v.split(',') {
+                        if let Ok(id) = s.trim().parse::<i64>() {
+                            recipient_ids.push(id);
+                        }
+                    }
+                }
+            }
+            "pin" => {
+                if let Ok(v) = field.text().await {
+                    if !v.trim().is_empty() {
+                        pin = Some(v.trim().to_string());
+                    }
+                }
+            }
+            "note" => {
+                if let Ok(v) = field.text().await {
+                    if !v.trim().is_empty() {
+                        note = Some(v.trim().to_string());
+                    }
+                }
+            }
+            "max_downloads" => {
+                if let Ok(v) = field.text().await {
+                    max_downloads = v.trim().parse::<i64>().ok().filter(|&n| n > 0);
+                }
+            }
+            "expires_in_hours" => {
+                if let Ok(v) = field.text().await {
+                    if let Ok(h) = v.trim().parse::<i64>() {
+                        expires_in_hours = h.clamp(1, 720);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if file_bytes.is_empty() {
+        return Err(UploadError::EmptyFile);
+    }
+
+    let mime_type = match crypto::inspect_file(&filename, &file_bytes) {
+        Ok(m) => m,
+        Err(reason) => {
+            let conn = state.db.lock().unwrap();
+            let _ = db::log_audit_event(
+                &conn,
+                "REJECTED",
+                Some(sender_id),
+                sender_ip,
+                "BLOCKED_MALICIOUS",
+                &format!("Rejected '{}': {}", filename, reason),
+            );
+            return Err(UploadError::BlockedMalicious(reason));
+        }
+    };
+
+    let sha256_hash = crypto::sha256_hex(&file_bytes);
+    let (ciphertext, nonce_hex) = crypto::encrypt_bytes(&file_bytes, &state.master_key)
+        .map_err(UploadError::EncryptFailed)?;
+
+    let pin_hash = match pin {
+        Some(ref p) => Some(crypto::hash_pin(p).map_err(UploadError::EncryptFailed)?),
+        None => None,
+    };
+
+    let transfer_id = Uuid::new_v4().simple().to_string();
+    let stored_blob_name = format!("{}.enc", Uuid::new_v4());
+    let blob_path = state.blob_dir.join(&stored_blob_name);
+
+    fs::write(&blob_path, &ciphertext).map_err(|e| UploadError::DiskWriteFailed(e.to_string()))?;
+
+    let expires_at = (Utc::now() + Duration::hours(expires_in_hours))
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string();
+
+    let conn = state.db.lock().unwrap();
+    let insert_res = db::create_transfer(
+        &conn,
+        &db::NewTransfer {
+            id: &transfer_id,
+            sender_id,
+            sender_ip,
+            original_filename: &filename,
+            mime_type: &mime_type,
+            file_size_bytes: file_bytes.len() as i64,
+            stored_blob_name: &stored_blob_name,
+            sha256_hash: &sha256_hash,
+            nonce_hex: &nonce_hex,
+            is_sanitized: false,
+            visibility_mode: &visibility_mode,
+            target_department: target_department.as_deref(),
+            pin_hash: pin_hash.as_deref(),
+            max_downloads,
+            note: note.as_deref(),
+            expires_at: &expires_at,
+            recipient_user_ids: &recipient_ids,
+        },
+    );
+
+    if let Err(e) = insert_res {
+        let _ = fs::remove_file(&blob_path);
+        return Err(UploadError::DbFailed(e.to_string()));
+    }
+
+    Ok(CreatedTransfer {
+        id: transfer_id,
+        original_filename: filename,
+        mime_type,
+        sha256_hash,
+        expires_at,
+    })
+}
+
+/// Validates access, verifies PIN, decrypts blob, records per-user download, and returns file Response.
+pub fn execute_download(
+    state: &AppState,
+    transfer_id: &str,
+    actor_id: i64,
+    actor_ip: &str,
+    provided_pin: Option<String>,
+) -> Result<Response, DownloadError> {
+    let conn = state.db.lock().unwrap();
+    let _ = db::sync_archived_transfers(&conn);
+
+    let actor_dept: String = conn
+        .query_row(
+            "SELECT department FROM users WHERE id = ?1 AND is_active = 1",
+            params![actor_id],
+            |r| r.get(0),
+        )
+        .map_err(|_| DownloadError::UnauthorizedUser)?;
+
+    let row_res = conn.query_row(
+        "SELECT sender_id, original_filename, mime_type, stored_blob_name, nonce_hex,
+                visibility_mode, target_department, pin_hash, failed_pin_attempts, is_locked,
+                archived_at, revoked_at, deleted_at
+         FROM transfers WHERE id = ?1",
+        params![transfer_id],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, i64>(8)?,
+                r.get::<_, i64>(9)?,
+                r.get::<_, Option<String>>(10)?,
+                r.get::<_, Option<String>>(11)?,
+                r.get::<_, Option<String>>(12)?,
+            ))
+        },
+    );
+
+    let (
+        sender_id,
+        original_filename,
+        mime_type,
+        stored_blob_name,
+        nonce_hex,
+        visibility_mode,
+        target_department,
+        pin_hash,
+        failed_attempts,
+        is_locked,
+        archived_at,
+        revoked_at,
+        deleted_at,
+    ) = row_res.map_err(|_| DownloadError::NotFound)?;
+
+    if deleted_at.is_some() || revoked_at.is_some() {
+        return Err(DownloadError::Gone("This transfer is no longer available".to_string()));
+    }
+
+    let is_sender = actor_id == sender_id;
+    if !is_sender {
+        if archived_at.is_some() {
+            return Err(DownloadError::Gone(
+                "This transfer has expired and is archived for the sender".to_string(),
+            ));
+        }
+
+        let allowed = match visibility_mode.as_str() {
+            "link_only" => true,
+            "department" => target_department.as_deref() == Some(actor_dept.as_str()),
+            "specific_users" => db::is_explicit_recipient(&conn, transfer_id, actor_id),
+            _ => false,
+        };
+        if !allowed {
+            return Err(DownloadError::Forbidden);
+        }
+
+        if is_locked == 1 {
+            return Err(DownloadError::Locked);
+        }
+
+        if let Some(ref expected_hash) = pin_hash {
+            let candidate = provided_pin.as_deref().unwrap_or("");
+            if !crypto::verify_pin(candidate, expected_hash) {
+                let new_attempts = failed_attempts + 1;
+                let lock_now = if new_attempts >= 5 { 1 } else { 0 };
+                let _ = conn.execute(
+                    "UPDATE transfers SET failed_pin_attempts = ?1, is_locked = ?2 WHERE id = ?3",
+                    params![new_attempts, lock_now, transfer_id],
+                );
+                let action = if lock_now == 1 {
+                    "LOCKED_BRUTE_FORCE"
+                } else {
+                    "DOWNLOAD_FAIL_PW"
+                };
+                let _ = db::log_audit_event(
+                    &conn,
+                    transfer_id,
+                    Some(actor_id),
+                    actor_ip,
+                    action,
+                    &format!("Invalid PIN attempt #{}", new_attempts),
+                );
+                return Err(DownloadError::InvalidPin);
+            }
+        }
+    }
+
+    let blob_path = state.blob_dir.join(&stored_blob_name);
+    let ciphertext = fs::read(&blob_path).map_err(|_| DownloadError::MissingBlob)?;
+    let plaintext = crypto::decrypt_bytes(&ciphertext, &nonce_hex, &state.master_key)
+        .map_err(DownloadError::DecryptFailed)?;
+
+    if !is_sender {
+        let _ = conn.execute(
+            "UPDATE transfers SET download_count = download_count + 1 WHERE id = ?1",
+            params![transfer_id],
+        );
+        let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
+        let _ = db::sync_archived_transfers(&conn);
+    }
+
+    let _ = db::log_audit_event(
+        &conn,
+        transfer_id,
+        Some(actor_id),
+        actor_ip,
+        "DOWNLOAD_OK",
+        if is_sender {
+            "Sender downloaded own vault copy"
+        } else {
+            "Recipient downloaded file"
+        },
+    );
+
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime_type)
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", original_filename),
+        )
+        .body(axum::body::Body::from(plaintext))
+        .unwrap())
+}

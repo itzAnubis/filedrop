@@ -3,6 +3,7 @@ mod auth;
 mod crypto;
 mod db;
 mod state;
+mod transfer_service;
 mod ui;
 
 use axum::{

@@ -1,0 +1,554 @@
+use super::audit::log_audit_event;
+use rusqlite::{params, Connection, Result};
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TransferSummary {
+    pub id: String,
+    pub sender_id: i64,
+    pub original_filename: String,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub visibility_mode: String,
+    pub target_department: Option<String>,
+    pub is_sanitized: bool,
+    pub has_pin: bool,
+    pub download_count: i64,
+    pub max_downloads: Option<i64>,
+    pub expires_at: String,
+    pub status: String, // "ACTIVE" | "ARCHIVED" | "REVOKED"
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TransferGateInfo {
+    pub id: String,
+    pub sender_id: i64,
+    pub sender_name: String,
+    pub original_filename: String,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub sha256_hash: String,
+    pub note: Option<String>,
+    pub visibility_mode: String,
+    pub target_department: Option<String>,
+    pub has_pin: bool,
+    pub is_locked: bool,
+    pub download_count: i64,
+    pub max_downloads: Option<i64>,
+    pub expires_at: String,
+    pub archived_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub deleted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RecipientActivity {
+    pub user_id: i64,
+    pub username: String,
+    pub full_name: String,
+    pub department: String,
+    pub first_viewed_at: Option<String>,
+    pub downloaded_at: Option<String>,
+    pub download_count: i64,
+}
+
+pub struct NewTransfer<'a> {
+    pub id: &'a str,
+    pub sender_id: i64,
+    pub sender_ip: &'a str,
+    pub original_filename: &'a str,
+    pub mime_type: &'a str,
+    pub file_size_bytes: i64,
+    pub stored_blob_name: &'a str,
+    pub sha256_hash: &'a str,
+    pub nonce_hex: &'a str,
+    pub is_sanitized: bool,
+    pub visibility_mode: &'a str,
+    pub target_department: Option<&'a str>,
+    pub pin_hash: Option<&'a str>,
+    pub max_downloads: Option<i64>,
+    pub note: Option<&'a str>,
+    pub expires_at: &'a str,
+    pub recipient_user_ids: &'a [i64],
+}
+
+/// Creates a transfer record, attaches explicit recipients (if any), and logs the UPLOAD event.
+pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
+    conn.execute(
+        "INSERT INTO transfers (
+            id, sender_id, sender_ip, original_filename, mime_type,
+            file_size_bytes, stored_blob_name, sha256_hash, nonce_hex,
+            is_sanitized, visibility_mode, target_department, pin_hash,
+            max_downloads, note, expires_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        params![
+            input.id,
+            input.sender_id,
+            input.sender_ip,
+            input.original_filename,
+            input.mime_type,
+            input.file_size_bytes,
+            input.stored_blob_name,
+            input.sha256_hash,
+            input.nonce_hex,
+            if input.is_sanitized { 1 } else { 0 },
+            input.visibility_mode,
+            input.target_department,
+            input.pin_hash,
+            input.max_downloads,
+            input.note,
+            input.expires_at,
+        ],
+    )?;
+
+    for &uid in input.recipient_user_ids {
+        conn.execute(
+            "INSERT INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+            params![input.id, uid],
+        )?;
+    }
+
+    log_audit_event(
+        conn,
+        input.id,
+        Some(input.sender_id),
+        input.sender_ip,
+        "UPLOAD",
+        &format!(
+            "Uploaded '{}' ({} bytes)",
+            input.original_filename, input.file_size_bytes
+        ),
+    )?;
+
+    Ok(())
+}
+
+/// Marks any expired or download-exhausted transfers as ARCHIVED for recipients.
+pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM transfers
+         WHERE archived_at IS NULL
+           AND deleted_at IS NULL
+           AND (
+               expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               OR (max_downloads IS NOT NULL AND download_count >= max_downloads)
+           )",
+    )?;
+    let ids: Vec<String> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<_>>>()?;
+
+    if ids.is_empty() {
+        return Ok(0);
+    }
+
+    let updated = conn.execute(
+        "UPDATE transfers
+         SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE archived_at IS NULL
+           AND deleted_at IS NULL
+           AND (
+               expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               OR (max_downloads IS NOT NULL AND download_count >= max_downloads)
+           )",
+        [],
+    )?;
+
+    for tid in &ids {
+        let _ = log_audit_event(
+            conn,
+            tid,
+            None,
+            "127.0.0.1",
+            "ARCHIVED_FOR_RECIPIENT",
+            "Transfer expired or reached max downloads; archived for recipients",
+        );
+    }
+
+    Ok(updated)
+}
+
+pub fn revoke_transfer(
+    conn: &Connection,
+    transfer_id: &str,
+    actor_user_id: i64,
+    actor_ip: &str,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE transfers
+         SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?1 AND sender_id = ?2 AND revoked_at IS NULL AND deleted_at IS NULL",
+        params![transfer_id, actor_user_id],
+    )?;
+
+    if changed > 0 {
+        log_audit_event(
+            conn,
+            transfer_id,
+            Some(actor_user_id),
+            actor_ip,
+            "REVOKED",
+            "Sender revoked transfer access",
+        )?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+pub fn get_transfer_gate_info(
+    conn: &Connection,
+    transfer_id: &str,
+) -> Result<Option<TransferGateInfo>> {
+    sync_archived_transfers(conn)?;
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.sender_id, u.full_name, t.original_filename, t.mime_type,
+                t.file_size_bytes, t.sha256_hash, t.note, t.visibility_mode, t.target_department,
+                (t.pin_hash IS NOT NULL) AS has_pin, t.is_locked,
+                t.download_count, t.max_downloads, t.expires_at,
+                t.archived_at, t.revoked_at, t.deleted_at
+         FROM transfers t
+         JOIN users u ON u.id = t.sender_id
+         WHERE t.id = ?1",
+    )?;
+    let mut rows = stmt.query_map(params![transfer_id], |r| {
+        Ok(TransferGateInfo {
+            id: r.get(0)?,
+            sender_id: r.get(1)?,
+            sender_name: r.get(2)?,
+            original_filename: r.get(3)?,
+            mime_type: r.get(4)?,
+            file_size_bytes: r.get(5)?,
+            sha256_hash: r.get(6)?,
+            note: r.get(7)?,
+            visibility_mode: r.get(8)?,
+            target_department: r.get(9)?,
+            has_pin: r.get::<_, i64>(10)? == 1,
+            is_locked: r.get::<_, i64>(11)? == 1,
+            download_count: r.get(12)?,
+            max_downloads: r.get(13)?,
+            expires_at: r.get(14)?,
+            archived_at: r.get(15)?,
+            revoked_at: r.get(16)?,
+            deleted_at: r.get(17)?,
+        })
+    })?;
+    match rows.next() {
+        Some(res) => Ok(Some(res?)),
+        None => Ok(None),
+    }
+}
+
+pub fn record_recipient_view(
+    conn: &Connection,
+    transfer_id: &str,
+    user_id: i64,
+    actor_ip: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+        params![transfer_id, user_id],
+    )?;
+    let changed = conn.execute(
+        "UPDATE transfer_recipients
+         SET first_viewed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE transfer_id = ?1 AND user_id = ?2 AND first_viewed_at IS NULL",
+        params![transfer_id, user_id],
+    )?;
+    if changed > 0 {
+        let _ = log_audit_event(
+            conn,
+            transfer_id,
+            Some(user_id),
+            actor_ip,
+            "VIEW",
+            "Recipient opened drop gate",
+        );
+    }
+    Ok(())
+}
+
+pub fn record_recipient_download(
+    conn: &Connection,
+    transfer_id: &str,
+    user_id: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+        params![transfer_id, user_id],
+    )?;
+    conn.execute(
+        "UPDATE transfer_recipients
+         SET first_viewed_at = COALESCE(first_viewed_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+             downloaded_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             download_count = download_count + 1
+         WHERE transfer_id = ?1 AND user_id = ?2",
+        params![transfer_id, user_id],
+    )?;
+    Ok(())
+}
+
+pub fn list_transfer_recipients(
+    conn: &Connection,
+    transfer_id: &str,
+) -> Result<Vec<RecipientActivity>> {
+    let mut stmt = conn.prepare(
+        "SELECT tr.user_id, u.username, u.full_name, u.department,
+                tr.first_viewed_at, tr.downloaded_at, tr.download_count
+         FROM transfer_recipients tr
+         JOIN users u ON u.id = tr.user_id
+         WHERE tr.transfer_id = ?1
+         ORDER BY u.full_name ASC",
+    )?;
+    let rows = stmt.query_map(params![transfer_id], |r| {
+        Ok(RecipientActivity {
+            user_id: r.get(0)?,
+            username: r.get(1)?,
+            full_name: r.get(2)?,
+            department: r.get(3)?,
+            first_viewed_at: r.get(4)?,
+            downloaded_at: r.get(5)?,
+            download_count: r.get(6)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn is_explicit_recipient(conn: &Connection, transfer_id: &str, user_id: i64) -> bool {
+    conn.query_row(
+        "SELECT COUNT(*) FROM transfer_recipients WHERE transfer_id = ?1 AND user_id = ?2",
+        params![transfer_id, user_id],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+        > 0
+}
+
+pub fn list_recipient_inbox(
+    conn: &Connection,
+    user_id: i64,
+    user_department: &str,
+) -> Result<Vec<TransferSummary>> {
+    sync_archived_transfers(conn)?;
+
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT
+            t.id, t.sender_id, t.original_filename, t.mime_type, t.file_size_bytes,
+            t.visibility_mode, t.target_department, t.is_sanitized,
+            (t.pin_hash IS NOT NULL) AS has_pin,
+            t.download_count, t.max_downloads, t.expires_at, t.created_at
+         FROM transfers t
+         LEFT JOIN transfer_recipients tr ON tr.transfer_id = t.id
+         WHERE t.deleted_at IS NULL
+           AND t.revoked_at IS NULL
+           AND t.archived_at IS NULL
+           AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+           AND (t.max_downloads IS NULL OR t.download_count < t.max_downloads)
+           AND (
+               (t.visibility_mode = 'specific_users' AND tr.user_id = ?1)
+               OR (t.visibility_mode = 'department' AND t.target_department = ?2)
+           )
+         ORDER BY t.created_at DESC",
+    )?;
+
+    let rows = stmt.query_map(params![user_id, user_department], |row| {
+        Ok(TransferSummary {
+            id: row.get(0)?,
+            sender_id: row.get(1)?,
+            original_filename: row.get(2)?,
+            mime_type: row.get(3)?,
+            file_size_bytes: row.get(4)?,
+            visibility_mode: row.get(5)?,
+            target_department: row.get(6)?,
+            is_sanitized: row.get::<_, i64>(7)? == 1,
+            has_pin: row.get::<_, i64>(8)? == 1,
+            download_count: row.get(9)?,
+            max_downloads: row.get(10)?,
+            expires_at: row.get(11)?,
+            status: "ACTIVE".to_string(),
+            created_at: row.get(12)?,
+        })
+    })?;
+
+    rows.collect()
+}
+
+pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<TransferSummary>> {
+    sync_archived_transfers(conn)?;
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            id, sender_id, original_filename, mime_type, file_size_bytes,
+            visibility_mode, target_department, is_sanitized,
+            (pin_hash IS NOT NULL) AS has_pin,
+            download_count, max_downloads, expires_at,
+            CASE
+                WHEN revoked_at IS NOT NULL THEN 'REVOKED'
+                WHEN archived_at IS NOT NULL THEN 'ARCHIVED'
+                ELSE 'ACTIVE'
+            END AS status,
+            created_at
+         FROM transfers
+         WHERE sender_id = ?1
+           AND deleted_at IS NULL
+         ORDER BY created_at DESC",
+    )?;
+
+    let rows = stmt.query_map(params![sender_id], |row| {
+        Ok(TransferSummary {
+            id: row.get(0)?,
+            sender_id: row.get(1)?,
+            original_filename: row.get(2)?,
+            mime_type: row.get(3)?,
+            file_size_bytes: row.get(4)?,
+            visibility_mode: row.get(5)?,
+            target_department: row.get(6)?,
+            is_sanitized: row.get::<_, i64>(7)? == 1,
+            has_pin: row.get::<_, i64>(8)? == 1,
+            download_count: row.get(9)?,
+            max_downloads: row.get(10)?,
+            expires_at: row.get(11)?,
+            status: row.get(12)?,
+            created_at: row.get(13)?,
+        })
+    })?;
+
+    rows.collect()
+}
+
+pub fn soft_delete_transfer(
+    conn: &Connection,
+    transfer_id: &str,
+    actor_user_id: i64,
+    actor_ip: &str,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE transfers
+         SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             deleted_by = ?2
+         WHERE id = ?1 AND deleted_at IS NULL",
+        params![transfer_id, actor_user_id],
+    )?;
+
+    if changed > 0 {
+        log_audit_event(
+            conn,
+            transfer_id,
+            Some(actor_user_id),
+            actor_ip,
+            "SOFT_DELETED",
+            "Transfer soft-deleted from user views (preserved in audit vault)",
+        )?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{audit::verify_audit_chain, open_db, users::create_user};
+
+    #[test]
+    fn test_archive_on_expiry_hides_from_recipient_but_keeps_for_sender() {
+        let conn = open_db(":memory:").unwrap();
+
+        let sender_id = create_user(&conn, "ahmed", "Ahmed Sherif", "IT_Systems", "officer", Some("1.55.2.10"), "hash1").unwrap();
+        let recipient_id = create_user(&conn, "youssef", "Youssef Ahmed", "Logistics", "user", Some("1.55.2.20"), "hash2").unwrap();
+
+        create_transfer(
+            &conn,
+            &NewTransfer {
+                id: "drop_active",
+                sender_id,
+                sender_ip: "1.55.2.10",
+                original_filename: "active_orders.pdf",
+                mime_type: "application/pdf",
+                file_size_bytes: 2048,
+                stored_blob_name: "blob_active.enc",
+                sha256_hash: "aaa111",
+                nonce_hex: "nonce1",
+                is_sanitized: true,
+                visibility_mode: "specific_users",
+                target_department: None,
+                pin_hash: Some("pin_hash_1"),
+                max_downloads: Some(3),
+                note: None,
+                expires_at: "2099-01-01T00:00:00.000Z",
+                recipient_user_ids: &[recipient_id],
+            },
+        ).unwrap();
+
+        create_transfer(
+            &conn,
+            &NewTransfer {
+                id: "drop_expired",
+                sender_id,
+                sender_ip: "1.55.2.10",
+                original_filename: "old_roster.pdf",
+                mime_type: "application/pdf",
+                file_size_bytes: 4096,
+                stored_blob_name: "blob_expired.enc",
+                sha256_hash: "bbb222",
+                nonce_hex: "nonce2",
+                is_sanitized: false,
+                visibility_mode: "specific_users",
+                target_department: None,
+                pin_hash: None,
+                max_downloads: None,
+                note: None,
+                expires_at: "2020-01-01T00:00:00.000Z",
+                recipient_user_ids: &[recipient_id],
+            },
+        ).unwrap();
+
+        let inbox = list_recipient_inbox(&conn, recipient_id, "Logistics").unwrap();
+        assert_eq!(inbox.len(), 1);
+        assert_eq!(inbox[0].id, "drop_active");
+
+        let sent = list_sender_vault(&conn, sender_id).unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent.iter().find(|t| t.id == "drop_expired").unwrap().status, "ARCHIVED");
+    }
+
+    #[test]
+    fn test_soft_delete_and_hard_delete_blocks() {
+        let conn = open_db(":memory:").unwrap();
+        let sender_id = create_user(&conn, "ahmed", "Ahmed Sherif", "IT_Systems", "officer", None, "hash1").unwrap();
+
+        create_transfer(
+            &conn,
+            &NewTransfer {
+                id: "drop_soft",
+                sender_id,
+                sender_ip: "1.55.2.10",
+                original_filename: "memo.pdf",
+                mime_type: "application/pdf",
+                file_size_bytes: 1024,
+                stored_blob_name: "blob_soft.enc",
+                sha256_hash: "ccc333",
+                nonce_hex: "nonce3",
+                is_sanitized: false,
+                visibility_mode: "department",
+                target_department: Some("Logistics"),
+                pin_hash: None,
+                max_downloads: None,
+                note: None,
+                expires_at: "2099-01-01T00:00:00.000Z",
+                recipient_user_ids: &[],
+            },
+        ).unwrap();
+
+        assert!(conn.execute("DELETE FROM transfers WHERE id = 'drop_soft'", []).is_err());
+        assert!(conn.execute("DELETE FROM users WHERE id = ?1", params![sender_id]).is_err());
+
+        assert!(soft_delete_transfer(&conn, "drop_soft", sender_id, "1.55.2.10").unwrap());
+        assert_eq!(list_sender_vault(&conn, sender_id).unwrap().len(), 0);
+
+        let raw_count: i64 = conn.query_row("SELECT COUNT(*) FROM transfers WHERE id = 'drop_soft'", [], |r| r.get(0)).unwrap();
+        assert_eq!(raw_count, 1);
+        assert_eq!(verify_audit_chain(&conn).unwrap(), Ok(2));
+    }
+}
