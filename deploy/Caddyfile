@@ -1,0 +1,14 @@
+# FileDrop Air-Gapped LAN Reverse Proxy (Caddy)
+# 1. Place Caddyfile next to caddy.exe on the host Windows PC/Server
+# 2. If using transfer.lan, add "<HOST_LAN_IP> transfer.lan" to local DNS or C:\Windows\System32\drivers\etc\hosts on client PCs
+# 3. Set FILEDROP_BIND=127.0.0.1:8082 when running behind Caddy
+
+transfer.lan {
+    tls internal
+    reverse_proxy 127.0.0.1:8082 {
+        header_up X-Forwarded-For {remote_host}
+    }
+    request_body {
+        max_size 260MB
+    }
+}
