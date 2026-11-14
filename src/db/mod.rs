@@ -5,10 +5,13 @@ pub mod users;
 
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
 pub use drives::{
-    create_shared_drive, create_subfolder, get_drive_by_id, get_drive_file_for_download,
-    list_accessible_drives, list_drive_events, list_folder_contents, record_drive_file_download,
-    record_drive_unlock_attempt, reset_drive_lock, resolve_user_drive_role, upload_drive_file,
-    DriveBreadcrumb, DriveEventRecord, DriveFolderRecord, DriveRole, SharedDriveRecord,
+    create_shared_drive, create_subfolder, delete_drive_file, delete_shared_drive,
+    delete_subfolder, get_drive_by_id, get_drive_file_for_download, get_folder_ancestors,
+    get_subfolder_by_id, list_accessible_drives, list_drive_events, list_folder_contents,
+    record_drive_file_download, record_drive_file_preview, record_drive_unlock_attempt,
+    record_folder_unlock_attempt, rename_shared_drive, rename_subfolder, reset_drive_lock,
+    resolve_user_drive_role, upload_drive_file, DriveBreadcrumb, DriveEventRecord,
+    DriveFileBlobInfo, DriveFolderRecord, DriveRole, SharedDriveRecord,
 };
 pub use transfers::{
     archive_transfer, create_transfer, department_matches, get_command_stats,

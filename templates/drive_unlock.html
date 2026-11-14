@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}فتح المجلد المشترك — FileDrop{% else %}Unlock Shared Drive — FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}{% if is_folder_unlock %}فتح المجلد الفرعي{% else %}فتح المجلد المشترك{% endif %} — FileDrop{% else %}{% if is_folder_unlock %}Unlock Subfolder{% else %}Unlock Shared Drive{% endif %} — FileDrop{% endif %}{% endblock %}
 {% block content %}
 
 {% match flash_ok %}
@@ -8,12 +8,24 @@
 {% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
 
 <div class="card" style="max-width:480px;margin:2rem auto;">
-  <h2 style="margin-top:0;">🔒 {{ drive.name }}</h2>
+  <h2 style="margin-top:0;display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
+    <span>🔒 {{ target_name }}</span>
+    {% match target_previous_name %}
+    {% when Some with (old_name) %}
+    <span class="badge" style="background:#f1f5f9;border-color:#cbd5e1;color:#475569;font-weight:500;">
+      {% if is_rtl %}(سابقاً: {{ old_name }}){% else %}(formerly: {{ old_name }}){% endif %}
+    </span>
+    {% when None %}{% endmatch %}
+  </h2>
   <p style="color:var(--muted);font-size:0.9rem;">
-    {% if is_rtl %}هذا المجلد المشترك محمي بكلمة مرور إضافية. أدخل كلمة المرور لفتحه لمدة 30 دقيقة.{% else %}This shared drive is protected by an extra password/PIN. Enter it to unlock access for 30 minutes.{% endif %}
+    {% if is_folder_unlock %}
+      {% if is_rtl %}هذا المجلد الفرعي محمي برمز PIN / كلمة مرور. أدخل الرمز لفتحه لمدة 30 دقيقة.{% else %}This subfolder is protected by a PIN/password. Enter it to unlock access for 30 minutes.{% endif %}
+    {% else %}
+      {% if is_rtl %}هذا المجلد المشترك محمي بكلمة مرور إضافية. أدخل كلمة المرور لفتحه لمدة 30 دقيقة.{% else %}This shared drive is protected by an extra password/PIN. Enter it to unlock access for 30 minutes.{% endif %}
+    {% endif %}
   </p>
 
-  {% if drive.is_locked %}
+  {% if is_brute_force_locked %}
   <div class="alert alert-error">
     {% if is_rtl %}تم قفل هذا المجلد مؤقتاً بسبب محاولات خاطئة متكررة.{% else %}This drive is locked due to repeated invalid attempts.{% endif %}
   </div>
@@ -25,17 +37,18 @@
   </form>
   {% endif %}
   <div style="margin-top:0.75rem;">
-    <a class="btn btn-secondary" href="/drives">{% if is_rtl %}رجوع{% else %}Back{% endif %}</a>
+    <a class="btn btn-secondary" href="{{ back_url }}">{% if is_rtl %}رجوع{% else %}Back{% endif %}</a>
   </div>
   {% else %}
-  <form method="post" action="/drives/{{ drive.id }}/unlock">
+  <form method="post" action="{{ unlock_action_url }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
     <div class="form-group">
-      <label>{% if is_rtl %}كلمة مرور المجلد / PIN{% else %}Drive Password / PIN{% endif %}</label>
+      <label>{% if is_folder_unlock %}{% if is_rtl %}رمز PIN / كلمة مرور المجلد الفرعي{% else %}Subfolder PIN / Password{% endif %}{% else %}{% if is_rtl %}كلمة مرور المجلد / PIN{% else %}Drive Password / PIN{% endif %}{% endif %}</label>
       <input type="password" name="password" required autofocus>
     </div>
     <div style="display:flex;gap:0.5rem;margin-top:0.85rem;">
-      <button type="submit" class="btn btn-primary">{% if is_rtl %}فتح المجلد{% else %}Unlock Drive{% endif %}</button>
-      <a class="btn btn-secondary" href="/drives">{% if is_rtl %}رجوع{% else %}Back{% endif %}</a>
+      <button type="submit" class="btn btn-primary">{% if is_rtl %}فتح المجلد{% else %}Unlock{% endif %}</button>
+      <a class="btn btn-secondary" href="{{ back_url }}">{% if is_rtl %}رجوع{% else %}Back{% endif %}</a>
     </div>
   </form>
   {% endif %}

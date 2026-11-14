@@ -10,24 +10,64 @@
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
     <div>
-      <h2 style="margin:0;">
-        📁 {{ drive.name }}
+      <h2 style="margin:0;display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
+        <span>📁 {{ drive.name }}</span>
+        {% match drive.previous_name %}
+        {% when Some with (old_name) %}
+        <span class="badge" style="background:#f1f5f9;border-color:#cbd5e1;color:#475569;font-weight:500;">
+          {% if is_rtl %}(سابقاً: {{ old_name }}){% else %}(formerly: {{ old_name }}){% endif %}
+        </span>
+        {% when None %}{% endmatch %}
         <span class="badge mono" style="font-size:0.78rem;">rev #{{ drive.current_revision }}</span>
         <span class="badge" style="font-size:0.78rem;">{{ user_role }}</span>
+        {% if drive.preview_only %}<span class="badge badge-pin">👁 Preview-Only</span>{% endif %}
       </h2>
       {% if !drive.description.is_empty() %}
       <p style="margin:0.25rem 0 0;color:var(--muted);font-size:0.88rem;">{{ drive.description }}</p>
       {% endif %}
     </div>
-    <div style="display:flex;gap:0.5rem;align-items:center;">
+    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+      {% match current_folder %}
+      {% when Some with (cf) %}
+        {% if cf.has_password %}
+        <form method="post" action="/drives/{{ drive.id }}/folder/{{ cf.id }}/lock" style="margin:0;">
+          <button type="submit" class="btn btn-secondary btn-sm">
+            🔒 {% if is_rtl %}قفل المجلد الفرعي{% else %}Lock Folder{% endif %}
+          </button>
+        </form>
+        {% endif %}
+      {% when None %}{% endmatch %}
+
       {% match drive.password_hash %}
       {% when Some with (_) %}
       <form method="post" action="/drives/{{ drive.id }}/lock" style="margin:0;">
         <button type="submit" class="btn btn-secondary btn-sm">
-          🔒 {% if is_rtl %}قفل المجلد الآن{% else %}Lock Now{% endif %}
+          🔒 {% if is_rtl %}قفل المجلد الآن{% else %}Lock Drive{% endif %}
         </button>
       </form>
       {% when None %}{% endmatch %}
+
+      {% if can_edit %}
+      <details style="display:inline-block;">
+        <summary class="btn btn-secondary btn-sm" style="list-style:none;">
+          {% if is_rtl %}تغيير اسم المجلد{% else %}Rename Drive{% endif %}
+        </summary>
+        <form method="post" action="/drives/{{ drive.id }}/rename" style="display:flex;gap:0.35rem;margin-top:0.35rem;">
+          <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
+          <input type="text" name="name" value="{{ drive.name }}" required maxlength="80" style="width:165px;padding:0.25rem 0.45rem;font-size:0.82rem;">
+          <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}حفظ{% else %}Save{% endif %}</button>
+        </form>
+      </details>
+      {% endif %}
+
+      {% if can_manage %}
+      <form method="post" action="/drives/{{ drive.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف هذا المجلد المشترك؟{% else %}Delete this shared drive?{% endif %}');">
+        <button type="submit" class="btn btn-danger btn-sm">
+          {% if is_rtl %}حذف المجلد{% else %}Delete Drive{% endif %}
+        </button>
+      </form>
+      {% endif %}
+
       <a class="btn btn-secondary btn-sm" href="/drives">
         {% if is_rtl %}كل المجلدات{% else %}All Drives{% endif %}
       </a>
@@ -36,10 +76,26 @@
 
   <!-- Breadcrumbs -->
   <div style="margin-top:0.9rem;padding:0.45rem 0.75rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:0.88rem;display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
-    <a href="/drives/{{ drive.id }}" style="font-weight:600;">🏠 {{ drive.name }}</a>
+    <a href="/drives/{{ drive.id }}" style="font-weight:600;">
+      🏠 {{ drive.name }}
+      {% match drive.previous_name %}
+      {% when Some with (old_name) %}
+      <span style="color:var(--muted);font-weight:400;font-size:0.8rem;">
+        ({% if is_rtl %}سابقاً{% else %}formerly{% endif %}: {{ old_name }})
+      </span>
+      {% when None %}{% endmatch %}
+    </a>
     {% for bc in breadcrumbs %}
     <span style="color:var(--muted);">/</span>
-    <a href="/drives/{{ drive.id }}/folder/{{ bc.id }}" style="font-weight:600;">{{ bc.name }}</a>
+    <a href="/drives/{{ drive.id }}/folder/{{ bc.id }}" style="font-weight:600;">
+      {% if bc.has_password %}🔒 {% endif %}{{ bc.name }}
+      {% match bc.previous_name %}
+      {% when Some with (old_name) %}
+      <span style="color:var(--muted);font-weight:400;font-size:0.8rem;">
+        ({% if is_rtl %}سابقاً{% else %}formerly{% endif %}: {{ old_name }})
+      </span>
+      {% when None %}{% endmatch %}
+    </a>
     {% endfor %}
   </div>
 </div>
@@ -48,11 +104,16 @@
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem;margin-bottom:1rem;">
   {% if can_mkdir %}
   <div class="card" style="margin-bottom:0;">
-    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}مجلد فرعي جديد{% else %}New Subfolder{% endif %}</h3>
-    <form method="post" action="/drives/{{ drive.id }}/mkdir" style="display:flex;gap:0.5rem;align-items:center;">
+    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}مجلد فرعي جديد (مع PIN اختياري){% else %}New Subfolder (Optional PIN){% endif %}</h3>
+    <form method="post" action="/drives/{{ drive.id }}/mkdir" style="display:flex;flex-direction:column;gap:0.5rem;">
       <input type="hidden" name="parent_id" value="{{ current_folder_id }}">
-      <input type="text" name="name" required placeholder="{% if is_rtl %}اسم المجلد الفرعي{% else %}Subfolder name{% endif %}" style="flex:1;">
-      <button type="submit" class="btn btn-secondary">{% if is_rtl %}إنشاء{% else %}Create{% endif %}</button>
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+        <input type="text" name="name" required placeholder="{% if is_rtl %}اسم المجلد الفرعي{% else %}Subfolder name{% endif %}" style="flex:1;min-width:150px;">
+        <input type="password" name="folder_password" minlength="4" placeholder="{% if is_rtl %}PIN المجلد (اختياري، ≥ 4){% else %}Folder PIN (optional, ≥ 4){% endif %}" style="flex:1;min-width:150px;">
+      </div>
+      <div style="text-align:end;">
+        <button type="submit" class="btn btn-secondary btn-sm">{% if is_rtl %}إنشاء المجلد{% else %}Create Folder{% endif %}</button>
+      </div>
     </form>
   </div>
   {% endif %}
@@ -90,7 +151,7 @@
           <th>{% if is_rtl %}الإصدار / النوع{% else %}Version / Type{% endif %}</th>
           <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
           <th>{% if is_rtl %}بواسطة{% else %}By{% endif %}</th>
-          <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+          <th>{% if is_rtl %}التنزيلات / المعاينات{% else %}Downloads / Previews{% endif %}</th>
           <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
         </tr>
       </thead>
@@ -98,18 +159,46 @@
         {% for fld in folders %}
         <tr>
           <td>
-            <a href="/drives/{{ drive.id }}/folder/{{ fld.id }}" style="font-weight:700;">
-              📁 {{ fld.name }}
-            </a>
+            <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+              <a href="/drives/{{ drive.id }}/folder/{{ fld.id }}" style="font-weight:700;">
+                📁 {{ fld.name }}
+              </a>
+              {% if fld.has_password %}<span class="badge badge-archived">🔒 PIN</span>{% endif %}
+              {% match fld.previous_name %}
+              {% when Some with (old_name) %}
+              <span class="badge" style="background:#f1f5f9;border-color:#cbd5e1;color:#475569;font-weight:500;">
+                {% if is_rtl %}(سابقاً: {{ old_name }}){% else %}(formerly: {{ old_name }}){% endif %}
+              </span>
+              {% when None %}{% endmatch %}
+            </div>
           </td>
           <td><span class="badge">{% if is_rtl %}مجلد{% else %}Folder{% endif %}</span></td>
           <td class="mono">-</td>
           <td>{{ fld.created_by_name }}</td>
           <td class="mono">-</td>
           <td>
-            <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/folder/{{ fld.id }}">
-              {% if is_rtl %}فتح{% else %}Open{% endif %}
-            </a>
+            <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+              <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/folder/{{ fld.id }}">
+                {% if is_rtl %}فتح{% else %}Open{% endif %}
+              </a>
+              {% if can_edit %}
+              <details style="display:inline-block;">
+                <summary class="btn btn-secondary btn-sm" style="list-style:none;">
+                  {% if is_rtl %}تغيير الاسم{% else %}Rename{% endif %}
+                </summary>
+                <form method="post" action="/drives/{{ drive.id }}/folder/{{ fld.id }}/rename" style="display:flex;gap:0.3rem;margin-top:0.35rem;">
+                  <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
+                  <input type="text" name="name" value="{{ fld.name }}" required maxlength="80" style="width:140px;padding:0.25rem 0.4rem;font-size:0.82rem;">
+                  <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}حفظ{% else %}Save{% endif %}</button>
+                </form>
+              </details>
+              <form method="post" action="/drives/{{ drive.id }}/folder/{{ fld.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف هذا المجلد وجميع محتوياته؟{% else %}Delete this folder and all contents inside it?{% endif %}');">
+                <button type="submit" class="btn btn-danger btn-sm">
+                  {% if is_rtl %}حذف{% else %}Delete{% endif %}
+                </button>
+              </form>
+              {% endif %}
+            </div>
           </td>
         </tr>
         {% endfor %}
@@ -123,11 +212,25 @@
           </td>
           <td class="mono" style="font-size:0.84rem;">{{ f.size_display }}</td>
           <td style="font-size:0.84rem;">{{ f.uploaded_by_name }}</td>
-          <td class="mono" style="font-size:0.84rem;">{{ f.download_count }}</td>
+          <td class="mono" style="font-size:0.84rem;">{{ f.download_count }} / {{ f.preview_count }}</td>
           <td>
-            <a class="btn btn-primary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/download">
-              {% if is_rtl %}تنزيل{% else %}Download{% endif %}
-            </a>
+            <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+              <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/preview">
+                👁 {% if is_rtl %}معاينة{% else %}Preview{% endif %}
+              </a>
+              {% if can_download %}
+              <a class="btn btn-primary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/download">
+                {% if is_rtl %}تنزيل{% else %}Download{% endif %}
+              </a>
+              {% endif %}
+              {% if can_edit %}
+              <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف هذا الملف؟{% else %}Delete this file?{% endif %}');">
+                <button type="submit" class="btn btn-danger btn-sm">
+                  {% if is_rtl %}حذف{% else %}Delete{% endif %}
+                </button>
+              </form>
+              {% endif %}
+            </div>
           </td>
         </tr>
         {% endfor %}

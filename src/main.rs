@@ -41,13 +41,22 @@ fn build_router(state: AppState) -> Router {
         // Shared Drives (v2)
         .route("/drives", get(ui::drives_list_page).post(ui::create_drive_handler))
         .route("/drives/{id}", get(ui::drive_root_page))
+        .route("/drives/{id}/rename", post(ui::drive_rename_handler))
+        .route("/drives/{id}/delete", post(ui::drive_delete_handler))
         .route("/drives/{id}/folder/{fid}", get(ui::drive_folder_page))
+        .route("/drives/{id}/folder/{fid}/unlock", post(ui::folder_unlock_handler))
+        .route("/drives/{id}/folder/{fid}/lock", post(ui::folder_lock_handler))
+        .route("/drives/{id}/folder/{fid}/rename", post(ui::folder_rename_handler))
+        .route("/drives/{id}/folder/{fid}/delete", post(ui::folder_delete_handler))
         .route("/drives/{id}/unlock", post(ui::drive_unlock_handler))
         .route("/drives/{id}/lock", post(ui::drive_lock_handler))
         .route("/drives/{id}/reset-lock", post(ui::drive_reset_lock_handler))
         .route("/drives/{id}/mkdir", post(ui::drive_mkdir_handler))
         .route("/drives/{id}/upload", post(ui::drive_upload_handler))
+        .route("/drives/{id}/files/{file_id}/preview", get(ui::drive_file_preview_page))
+        .route("/drives/{id}/files/{file_id}/inline", get(ui::drive_file_inline_handler))
         .route("/drives/{id}/files/{file_id}/download", get(ui::drive_file_download_handler))
+        .route("/drives/{id}/files/{file_id}/delete", post(ui::drive_file_delete_handler))
         .route("/admin/audit", get(ui::admin_audit_page))
         .route("/admin/stats", get(ui::admin_stats_page))
         .route("/admin/users", get(ui::admin_users_page).post(ui::admin_create_user))
@@ -1243,6 +1252,576 @@ mod tests {
             .await
             .unwrap();
         assert!(after_reset.headers().get(header::SET_COOKIE).is_some());
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_folder_pin_rename_old_name_delete_and_preview() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+
+        // 1. Create a Preview-Only Shared Drive without a drive-level password
+        let create_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drives")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(
+                        "name=Alpha+Drive&description=Ops&departments=Logistics&department_role=read_only&password=&preview_only=1",
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_resp.status(), StatusCode::SEE_OTHER);
+        let loc = create_resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        let drive_id = loc
+            .strip_prefix("/drives/")
+            .unwrap()
+            .split('?')
+            .next()
+            .unwrap()
+            .to_string();
+
+        // 2. Manager (id=1) creates an open folder ("OpenDocs") at drive root
+        let mkdir_open = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/mkdir", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("name=OpenDocs&parent_id=&folder_password="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mkdir_open.status(), StatusCode::SEE_OTHER);
+
+        let open_fid: String = {
+            let conn = state.db.lock().unwrap();
+            conn.query_row(
+                "SELECT id FROM drive_folders WHERE drive_id = ?1 AND name = 'OpenDocs'",
+                rusqlite::params![drive_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+
+        // Upload "open_notes.txt" into OpenDocs
+        let boundary = "DRV_BOUNDARY";
+        let open_upload_body = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{fid}\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"open_notes.txt\"\r\nContent-Type: text/plain\r\n\r\nPublic Ops Notes\r\n\
+             --{b}--\r\n",
+            b = boundary,
+            fid = open_fid
+        );
+        let up_open = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/upload", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(open_upload_body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_open.status(), StatusCode::SEE_OTHER);
+
+        let open_file_id: String = {
+            let conn = state.db.lock().unwrap();
+            conn.query_row(
+                "SELECT id FROM drive_files WHERE drive_id = ?1 AND name = 'open_notes.txt'",
+                rusqlite::params![drive_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+
+        // ReadOnly user (id=2) can preview open file immediately without any password/PIN, even in preview_only drive
+        let ro_preview_open = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/preview", drive_id, open_file_id))
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, "filedrop_lang=en")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ro_preview_open.status(), StatusCode::OK);
+        let preview_html = String::from_utf8_lossy(
+            &axum::body::to_bytes(ro_preview_open.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .to_string();
+        assert!(preview_html.contains("Public Ops Notes"));
+        assert!(preview_html.contains("Preview-Only Mode"));
+
+        // 3. Create a PIN-protected subfolder ("SecretPlans", PIN "4321") INSIDE OpenDocs
+        let mkdir_pin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/mkdir", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(format!(
+                        "name=SecretPlans&parent_id={}&folder_password=4321",
+                        open_fid
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mkdir_pin.status(), StatusCode::SEE_OTHER);
+
+        let secret_fid: String = {
+            let conn = state.db.lock().unwrap();
+            conn.query_row(
+                "SELECT id FROM drive_folders WHERE drive_id = ?1 AND name = 'SecretPlans'",
+                rusqlite::params![drive_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+
+        // Manager unlocks SecretPlans and uploads "pin_notes.txt"
+        let mgr_unlock_fld = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/folder/{}/unlock", drive_id, secret_fid))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("password=4321"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let mgr_fld_cookie = mgr_unlock_fld
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let pin_upload_body = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{fid}\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"pin_notes.txt\"\r\nContent-Type: text/plain\r\n\r\nConfidential Plan V1\r\n\
+             --{b}--\r\n",
+            b = boundary,
+            fid = secret_fid
+        );
+        let up_pin = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/upload", drive_id))
+                    .header("X-User-Id", "1")
+                    .header(header::COOKIE, &mgr_fld_cookie)
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(pin_upload_body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_pin.status(), StatusCode::SEE_OTHER);
+
+        let pin_file_id: String = {
+            let conn = state.db.lock().unwrap();
+            conn.query_row(
+                "SELECT id FROM drive_files WHERE drive_id = ?1 AND name = 'pin_notes.txt'",
+                rusqlite::params![drive_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+
+        // ReadOnly user (id=2) tries to view SecretPlans or preview pin_notes.txt WITHOUT folder PIN -> gated!
+        let locked_fld_view = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/folder/{}", drive_id, secret_fid))
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, "filedrop_lang=en")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(locked_fld_view.status(), StatusCode::OK);
+        let locked_fld_html = String::from_utf8_lossy(
+            &axum::body::to_bytes(locked_fld_view.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .to_string();
+        assert!(locked_fld_html.contains("Unlock Subfolder"));
+        assert!(!locked_fld_html.contains("pin_notes.txt"));
+
+        let locked_preview = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/preview", drive_id, pin_file_id))
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, "filedrop_lang=en")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(locked_preview.status(), StatusCode::OK);
+        let locked_preview_html = String::from_utf8_lossy(
+            &axum::body::to_bytes(locked_preview.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .to_string();
+        assert!(locked_preview_html.contains(&format!("/drives/{}/folder/{}/unlock", drive_id, secret_fid)));
+        assert!(!locked_preview_html.contains("Confidential Plan V1"));
+
+        let locked_inline = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/inline", drive_id, pin_file_id))
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(locked_inline.status(), StatusCode::FORBIDDEN);
+
+        // Wrong PIN rejected
+        let wrong_fld_unlock = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/folder/{}/unlock", drive_id, secret_fid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from(format!(
+                        "password=0000&return_to=/drives/{}/files/{}/preview",
+                        drive_id, pin_file_id
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong_fld_unlock.status(), StatusCode::SEE_OTHER);
+        assert!(wrong_fld_unlock
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("invalid_folder_pw"));
+        assert!(wrong_fld_unlock.headers().get(header::SET_COOKIE).is_none());
+
+        // Right PIN grants folder cookie + preview access
+        let ro_fld_unlock = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/folder/{}/unlock", drive_id, secret_fid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from(format!(
+                        "password=4321&return_to=/drives/{}/files/{}/preview",
+                        drive_id, pin_file_id
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ro_fld_unlock.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            ro_fld_unlock.headers().get(header::LOCATION).unwrap().to_str().unwrap(),
+            format!("/drives/{}/files/{}/preview", drive_id, pin_file_id)
+        );
+        let ro_fld_cookie = ro_fld_unlock
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let unlocked_preview = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/preview", drive_id, pin_file_id))
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, format!("filedrop_lang=en; {}", ro_fld_cookie))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unlocked_preview.status(), StatusCode::OK);
+        let unlocked_preview_html = String::from_utf8_lossy(
+            &axum::body::to_bytes(unlocked_preview.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .to_string();
+        assert!(unlocked_preview_html.contains("Confidential Plan V1"));
+
+        let unlocked_inline = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/inline", drive_id, pin_file_id))
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, &ro_fld_cookie)
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unlocked_inline.status(), StatusCode::OK);
+        assert_eq!(
+            &axum::body::to_bytes(unlocked_inline.into_body(), usize::MAX)
+                .await
+                .unwrap()[..],
+            b"Confidential Plan V1"
+        );
+
+        // Verify preview_count incremented in DB
+        {
+            let conn = state.db.lock().unwrap();
+            let pcount: i64 = conn
+                .query_row(
+                    "SELECT preview_count FROM drive_file_versions WHERE file_id = ?1",
+                    rusqlite::params![pin_file_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(pcount, 1);
+        }
+
+        // 4. Rename OpenDocs -> UpdatedDocs and verify old name displays in both English & Arabic
+        let rename_fld = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/folder/{}/rename", drive_id, open_fid))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(format!("name=UpdatedDocs&return_to=/drives/{}", drive_id)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rename_fld.status(), StatusCode::SEE_OTHER);
+
+        let root_ar = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}", drive_id))
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let root_ar_html = String::from_utf8_lossy(
+            &axum::body::to_bytes(root_ar.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .to_string();
+        assert!(root_ar_html.contains("UpdatedDocs"));
+        assert!(root_ar_html.contains("(سابقاً: OpenDocs)"));
+
+        // 5. Rename Shared Drive Alpha Drive -> Omega Drive and verify old name renders on /drives and breadcrumbs
+        let rename_drv = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/rename", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("name=Omega+Drive&return_to=/drives"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rename_drv.status(), StatusCode::SEE_OTHER);
+
+        let drives_en = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/drives")
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, "filedrop_lang=en")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let drives_en_html = String::from_utf8_lossy(
+            &axum::body::to_bytes(drives_en.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .to_string();
+        assert!(drives_en_html.contains("Omega Drive"));
+        assert!(drives_en_html.contains("(formerly: Alpha Drive)"));
+
+        // 6. Soft-delete file open_notes.txt, then subfolder SecretPlans, then the Shared Drive itself
+        let del_file = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/delete", drive_id, open_file_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_file.status(), StatusCode::SEE_OTHER);
+
+        let del_fld = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/folder/{}/delete", drive_id, secret_fid))
+                    .header("X-User-Id", "1")
+                    .header(header::COOKIE, &mgr_fld_cookie)
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_fld.status(), StatusCode::SEE_OTHER);
+
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(db::get_drive_file_for_download(&conn, &drive_id, &open_file_id).unwrap().is_none());
+            assert!(db::get_drive_file_for_download(&conn, &drive_id, &pin_file_id).unwrap().is_none());
+            assert!(db::get_subfolder_by_id(&conn, &drive_id, &secret_fid).unwrap().is_none());
+        }
+
+        let del_drv = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/delete", drive_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_drv.status(), StatusCode::SEE_OTHER);
+        assert!(del_drv
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("drive_deleted"));
+
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(db::get_drive_by_id(&conn, &drive_id).unwrap().is_none());
+            let events = db::list_drive_events(&conn, &drive_id, 50).unwrap();
+            assert!(events.iter().any(|e| e.action == "RENAME"));
+            assert!(events.iter().any(|e| e.action == "DELETE"));
+            assert!(events.iter().any(|e| e.action == "PREVIEW"));
+        }
+
+        let after_del_get = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}", drive_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_del_get.status(), StatusCode::SEE_OTHER);
+        assert!(after_del_get
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("drive_not_found"));
 
         let _ = fs::remove_dir_all(temp_dir);
     }

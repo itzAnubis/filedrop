@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ file.name }} — FileDrop{% endblock %}
+{% block content %}
+
+{% match flash_ok %}
+{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% match flash_err %}
+{% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+    <div>
+      <h2 style="margin:0;display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
+        <span>👁 {{ file.name }}</span>
+        <span class="badge mono">v{{ file.version_num }}</span>
+        <span class="badge mono">{{ size_display }}</span>
+      </h2>
+      <div style="margin-top:0.35rem;font-size:0.84rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:0.65rem;">
+        <span>MIME: <code class="mono">{{ file.mime_type }}</code></span>
+        <span>{% if is_rtl %}بواسطة:{% else %}Uploaded by:{% endif %} <strong>{{ file.uploaded_by_name }}</strong></span>
+        <span class="mono">{{ file.created_at }}</span>
+      </div>
+    </div>
+    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+      {% if can_download %}
+      <a class="btn btn-primary btn-sm" href="/drives/{{ drive.id }}/files/{{ file.file_id }}/download">
+        {% if is_rtl %}تنزيل الملف{% else %}Download{% endif %}
+      </a>
+      {% else %}
+      <span class="badge badge-pin">👁 {% if is_rtl %}وضع المعاينة فقط{% else %}Preview-Only Mode{% endif %}</span>
+      {% endif %}
+      <a class="btn btn-secondary btn-sm" href="{{ back_url }}">
+        {% if is_rtl %}العودة للمجلد{% else %}Back to Folder{% endif %}
+      </a>
+    </div>
+  </div>
+
+  <!-- Breadcrumbs -->
+  <div style="margin-top:0.85rem;padding:0.4rem 0.7rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:0.84rem;display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+    <a href="/drives/{{ drive.id }}" style="font-weight:600;">
+      🏠 {{ drive.name }}
+      {% match drive.previous_name %}
+      {% when Some with (old_name) %}
+      <span style="color:var(--muted);font-weight:400;">({% if is_rtl %}سابقاً{% else %}formerly{% endif %}: {{ old_name }})</span>
+      {% when None %}{% endmatch %}
+    </a>
+    {% for bc in breadcrumbs %}
+    <span style="color:var(--muted);">/</span>
+    <a href="/drives/{{ drive.id }}/folder/{{ bc.id }}" style="font-weight:600;">
+      {% if bc.has_password %}🔒 {% endif %}{{ bc.name }}
+      {% match bc.previous_name %}
+      {% when Some with (old_name) %}
+      <span style="color:var(--muted);font-weight:400;">({% if is_rtl %}سابقاً{% else %}formerly{% endif %}: {{ old_name }})</span>
+      {% when None %}{% endmatch %}
+    </a>
+    {% endfor %}
+    <span style="color:var(--muted);">/</span>
+    <span>{{ file.name }}</span>
+  </div>
+
+  <div style="margin-top:0.7rem;font-size:0.78rem;color:var(--muted);">
+    SHA-256: <code class="mono" style="word-break:break-all;">{{ file.sha256_hash }}</code>
+  </div>
+</div>
+
+<div class="card">
+  {% if preview_kind == "text" %}
+    {% if preview_truncated %}
+    <div class="alert alert-ok">
+      {% if is_rtl %}تم عرض أول 256 كيلوبايت من الملف للمعاينة السريعة.{% else %}Showing first 256 KB for fast in-browser preview.{% endif %}
+    </div>
+    {% endif %}
+    <pre class="mono" style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;overflow:auto;max-height:68vh;white-space:pre-wrap;word-break:break-word;direction:ltr;text-align:left;margin:0;">{{ preview_text }}</pre>
+  {% else if preview_kind == "image" %}
+    <div style="text-align:center;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;">
+      <img src="/drives/{{ drive.id }}/files/{{ file.file_id }}/inline" alt="{{ file.name }}" style="max-width:100%;max-height:72vh;border-radius:var(--radius);">
+    </div>
+  {% else if preview_kind == "pdf" %}
+    <iframe src="/drives/{{ drive.id }}/files/{{ file.file_id }}/inline" title="{{ file.name }}" style="width:100%;height:74vh;border:1px solid var(--border);border-radius:var(--radius);background:#fff;"></iframe>
+  {% else %}
+    <p style="color:var(--muted);margin:0;">
+      {% if is_rtl %}لا يدعم المتصفح عرض هذا النوع الثنائي مباشرة ({{ file.mime_type }}). استخدم زر التنزيل إذا كانت صلاحيتك تسمح بذلك.{% else %}Browser inline rendering is not available for binary type ({{ file.mime_type }}). Metadata and integrity hash above have been verified.{% endif %}
+    </p>
+  {% endif %}
+</div>
+
+{% endblock %}

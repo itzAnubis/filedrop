@@ -38,8 +38,14 @@
         {% for d in drives %}
         <tr>
           <td>
-            <div style="font-weight:700;">
-              📁 {{ d.name }}
+            <div style="font-weight:700;display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+              <span>📁 {{ d.name }}</span>
+              {% match d.previous_name %}
+              {% when Some with (old_name) %}
+              <span class="badge" style="background:#f1f5f9;border-color:#cbd5e1;color:#475569;font-weight:500;">
+                {% if is_rtl %}(سابقاً: {{ old_name }}){% else %}(formerly: {{ old_name }}){% endif %}
+              </span>
+              {% when None %}{% endmatch %}
               {% if d.has_password %}<span class="badge badge-archived">🔒 PIN</span>{% endif %}
               {% if d.preview_only %}<span class="badge badge-pin">👁 Preview-Only</span>{% endif %}
               {% if d.is_locked %}<span class="badge badge-revoked">LOCKED</span>{% endif %}
@@ -55,9 +61,30 @@
           <td class="mono" style="font-size:0.84rem;">{{ d.file_count }} / {{ d.size_display }}</td>
           <td class="mono" style="font-size:0.84rem;">rev #{{ d.current_revision }}</td>
           <td>
-            <a class="btn btn-primary btn-sm" href="/drives/{{ d.id }}">
-              {% if is_rtl %}فتح المجلد{% else %}Open Drive{% endif %}
-            </a>
+            <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+              <a class="btn btn-primary btn-sm" href="/drives/{{ d.id }}">
+                {% if is_rtl %}فتح المجلد{% else %}Open Drive{% endif %}
+              </a>
+              {% if d.user_role == "editor" || d.user_role == "manager" %}
+              <details style="display:inline-block;">
+                <summary class="btn btn-secondary btn-sm" style="list-style:none;">
+                  {% if is_rtl %}تغيير الاسم{% else %}Rename{% endif %}
+                </summary>
+                <form method="post" action="/drives/{{ d.id }}/rename" style="display:flex;gap:0.3rem;margin-top:0.35rem;">
+                  <input type="hidden" name="return_to" value="/drives">
+                  <input type="text" name="name" value="{{ d.name }}" required maxlength="80" style="width:150px;padding:0.25rem 0.4rem;font-size:0.82rem;">
+                  <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}حفظ{% else %}Save{% endif %}</button>
+                </form>
+              </details>
+              {% endif %}
+              {% if d.user_role == "manager" %}
+              <form method="post" action="/drives/{{ d.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف هذا المجلد المشترك؟{% else %}Delete this shared drive?{% endif %}');">
+                <button type="submit" class="btn btn-danger btn-sm">
+                  {% if is_rtl %}حذف{% else %}Delete{% endif %}
+                </button>
+              </form>
+              {% endif %}
+            </div>
           </td>
         </tr>
         {% endfor %}

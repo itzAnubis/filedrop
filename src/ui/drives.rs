@@ -42,6 +42,8 @@ pub struct CreateDriveForm {
 #[derive(Deserialize)]
 pub struct UnlockDriveForm {
     pub password: String,
+    #[serde(default)]
+    pub return_to: String,
 }
 
 #[derive(Deserialize)]
@@ -49,11 +51,21 @@ pub struct MkdirForm {
     pub name: String,
     #[serde(default)]
     pub parent_id: String,
+    #[serde(default)]
+    pub folder_password: String,
+}
+
+#[derive(Deserialize)]
+pub struct RenameForm {
+    pub name: String,
+    #[serde(default)]
+    pub return_to: String,
 }
 
 pub struct DriveSummaryView {
     pub id: String,
     pub name: String,
+    pub previous_name: Option<String>,
     pub description: String,
     pub has_password: bool,
     pub preview_only: bool,
@@ -72,6 +84,7 @@ pub struct DriveFileView {
     pub mime_type: String,
     pub size_display: String,
     pub download_count: i64,
+    pub preview_count: i64,
     pub uploaded_by_name: String,
     pub updated_at: String,
 }
@@ -96,6 +109,13 @@ struct DriveUnlockTemplate {
     client_ip: String,
     current_user: Option<db::UserRecord>,
     drive: db::SharedDriveRecord,
+    is_folder_unlock: bool,
+    target_name: String,
+    target_previous_name: Option<String>,
+    unlock_action_url: String,
+    back_url: String,
+    return_to: String,
+    is_brute_force_locked: bool,
     can_manage: bool,
     flash_ok: Option<String>,
     flash_err: Option<String>,
@@ -113,11 +133,32 @@ struct DriveViewTemplate {
     can_mkdir: bool,
     can_edit: bool,
     can_manage: bool,
+    can_download: bool,
     current_folder_id: String,
+    current_folder: Option<db::DriveFolderRecord>,
     breadcrumbs: Vec<db::DriveBreadcrumb>,
     folders: Vec<db::DriveFolderRecord>,
     files: Vec<DriveFileView>,
     events: Vec<db::DriveEventRecord>,
+    flash_ok: Option<String>,
+    flash_err: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "drive_preview.html")]
+struct DrivePreviewTemplate {
+    is_rtl: bool,
+    client_ip: String,
+    current_user: Option<db::UserRecord>,
+    drive: db::SharedDriveRecord,
+    file: db::DriveFileBlobInfo,
+    size_display: String,
+    preview_kind: String,
+    preview_text: String,
+    preview_truncated: bool,
+    can_download: bool,
+    breadcrumbs: Vec<db::DriveBreadcrumb>,
+    back_url: String,
     flash_ok: Option<String>,
     flash_err: Option<String>,
 }
@@ -134,6 +175,10 @@ pub fn format_bytes(bytes: i64) -> String {
 
 fn drive_cookie_name(drive_id: &str) -> String {
     format!("filedrop_drive_{}", drive_id)
+}
+
+fn folder_cookie_name(folder_id: &str) -> String {
+    format!("filedrop_folder_{}", folder_id)
 }
 
 fn is_drive_unlocked(
@@ -153,11 +198,109 @@ fn is_drive_unlocked(
     false
 }
 
+fn is_folder_unlocked(
+    folder: &db::DriveFolderRecord,
+    user_id: i64,
+    headers: &HeaderMap,
+    master_key: &[u8; 32],
+) -> bool {
+    if !folder.has_password {
+        return true;
+    }
+    let cookie_name = folder_cookie_name(&folder.id);
+    if let Some(token) = get_cookie(headers, &cookie_name) {
+        let now = Utc::now().timestamp();
+        let scope = format!("fld:{}", folder.id);
+        return crypto::verify_drive_unlock_token(&token, &scope, user_id, now, master_key);
+    }
+    false
+}
+
+fn find_locked_ancestor_folder(
+    conn: &rusqlite::Connection,
+    drive_id: &str,
+    folder_id: Option<&str>,
+    user_id: i64,
+    headers: &HeaderMap,
+    master_key: &[u8; 32],
+) -> Option<db::DriveFolderRecord> {
+    let fid = folder_id.map(str::trim).filter(|s| !s.is_empty())?;
+    let ancestors = db::get_folder_ancestors(conn, drive_id, fid).ok()?;
+    ancestors
+        .into_iter()
+        .find(|fld| !is_folder_unlocked(fld, user_id, headers, master_key))
+}
+
 fn drive_target_url(drive_id: &str, folder_id: Option<&str>) -> String {
     match folder_id.map(str::trim).filter(|s| !s.is_empty()) {
         Some(fid) => format!("/drives/{}/folder/{}", drive_id, fid),
         None => format!("/drives/{}", drive_id),
     }
+}
+
+fn sanitize_return_to(raw: &str, drive_id: &str, fallback: &str) -> String {
+    let candidate = raw.trim().split('?').next().unwrap_or("").trim();
+    let expected_prefix = format!("/drives/{}", drive_id);
+    if candidate == "/drives"
+        || candidate == expected_prefix
+        || (candidate.starts_with(&format!("{}/", expected_prefix))
+            && !candidate.contains('\r')
+            && !candidate.contains('\n')
+            && !candidate.contains("//"))
+    {
+        candidate.to_string()
+    } else {
+        fallback.to_string()
+    }
+}
+
+fn append_query(url: &str, key: &str, val: &str) -> String {
+    let base = url.split('?').next().unwrap_or(url);
+    format!("{}?{}={}", base, key, val)
+}
+
+fn render_unlock_prompt(
+    is_rtl: bool,
+    client_ip: String,
+    user: db::UserRecord,
+    drive: db::SharedDriveRecord,
+    can_manage: bool,
+    locked_folder: Option<db::DriveFolderRecord>,
+    return_to: String,
+    q: DriveQuery,
+) -> Response {
+    let (is_folder_unlock, target_name, target_previous_name, unlock_action_url, back_url, is_brute_force_locked) =
+        match locked_folder {
+            Some(fld) => {
+                let back = drive_target_url(&drive.id, fld.parent_id.as_deref());
+                let action = format!("/drives/{}/folder/{}/unlock", drive.id, fld.id);
+                (true, fld.name, fld.previous_name, action, back, false)
+            }
+            None => {
+                let action = format!("/drives/{}/unlock", drive.id);
+                let locked = drive.is_locked;
+                let name = drive.name.clone();
+                let prev = drive.previous_name.clone();
+                (false, name, prev, action, "/drives".to_string(), locked)
+            }
+        };
+
+    render_html(DriveUnlockTemplate {
+        is_rtl,
+        client_ip,
+        current_user: Some(user),
+        drive,
+        is_folder_unlock,
+        target_name,
+        target_previous_name,
+        unlock_action_url,
+        back_url,
+        return_to,
+        is_brute_force_locked,
+        can_manage,
+        flash_ok: translate_flash(q.ok, is_rtl),
+        flash_err: translate_flash(q.err, is_rtl),
+    })
 }
 
 pub async fn drives_list_page(
@@ -184,6 +327,7 @@ pub async fn drives_list_page(
         .map(|d| DriveSummaryView {
             id: d.id,
             name: d.name,
+            previous_name: d.previous_name,
             description: d.description,
             has_password: d.has_password,
             preview_only: d.preview_only,
@@ -304,7 +448,7 @@ async fn render_drive_folder(
     let is_rtl = is_rtl_request(&headers);
     let client_ip = extract_client_ip(&headers, addr);
 
-    let (drive, role) = {
+    let (drive, role, current_folder, locked_folder) = {
         let conn = state.db.lock().unwrap();
         let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
@@ -312,19 +456,43 @@ async fn render_drive_folder(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        (d, r)
+        let cur_fld = if let Some(ref fid) = folder_id {
+            match db::get_subfolder_by_id(&conn, &drive_id, fid).unwrap_or(None) {
+                Some(f) => Some(f),
+                None => return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response(),
+            }
+        } else {
+            None
+        };
+        let locked_anc =
+            find_locked_ancestor_folder(&conn, &drive_id, folder_id.as_deref(), user.id, &headers, &state.master_key);
+        (d, r, cur_fld, locked_anc)
     };
 
     if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
-        return render_html(DriveUnlockTemplate {
+        return render_unlock_prompt(
             is_rtl,
             client_ip,
-            current_user: Some(user),
+            user,
             drive,
-            can_manage: role.can_manage(),
-            flash_ok: translate_flash(q.ok, is_rtl),
-            flash_err: translate_flash(q.err, is_rtl),
-        });
+            role.can_manage(),
+            None,
+            next_path,
+            q,
+        );
+    }
+
+    if let Some(locked_fld) = locked_folder {
+        return render_unlock_prompt(
+            is_rtl,
+            client_ip,
+            user,
+            drive,
+            role.can_manage(),
+            Some(locked_fld),
+            next_path,
+            q,
+        );
     }
 
     let (breadcrumbs, folders, files, events) = {
@@ -344,10 +512,13 @@ async fn render_drive_folder(
             mime_type: f.mime_type,
             size_display: format_bytes(f.file_size_bytes),
             download_count: f.download_count,
+            preview_count: f.preview_count,
             uploaded_by_name: f.uploaded_by_name,
             updated_at: f.updated_at,
         })
         .collect();
+
+    let can_download = !drive.preview_only || role != DriveRole::ReadOnly;
 
     render_html(DriveViewTemplate {
         is_rtl,
@@ -359,7 +530,9 @@ async fn render_drive_folder(
         can_mkdir: role.can_mkdir(),
         can_edit: role.can_edit(),
         can_manage: role.can_manage(),
+        can_download,
         current_folder_id: folder_id.unwrap_or_default(),
+        current_folder,
         breadcrumbs,
         folders,
         files: file_views,
@@ -375,8 +548,10 @@ pub async fn drive_unlock_handler(
     Path(drive_id): Path<String>,
     Form(form): Form<UnlockDriveForm>,
 ) -> Response {
+    let default_url = format!("/drives/{}", drive_id);
+    let redirect_to = sanitize_return_to(&form.return_to, &drive_id, &default_url);
     let Some(user) = extract_auth_user(&state, &headers) else {
-        return Redirect::to(&format!("/login?next=/drives/{}", drive_id)).into_response();
+        return Redirect::to(&format!("/login?next={}", redirect_to)).into_response();
     };
 
     let drive = {
@@ -394,7 +569,7 @@ pub async fn drive_unlock_handler(
     };
 
     if drive.is_locked {
-        return Redirect::to(&format!("/drives/{}?err=drive_locked", drive_id)).into_response();
+        return Redirect::to(&append_query(&redirect_to, "err", "drive_locked")).into_response();
     }
 
     let valid = match &drive.password_hash {
@@ -408,7 +583,7 @@ pub async fn drive_unlock_handler(
     }
 
     if !valid {
-        return Redirect::to(&format!("/drives/{}?err=invalid_drive_pw", drive_id)).into_response();
+        return Redirect::to(&append_query(&redirect_to, "err", "invalid_drive_pw")).into_response();
     }
 
     let exp_unix = (Utc::now() + Duration::minutes(30)).timestamp();
@@ -422,7 +597,7 @@ pub async fn drive_unlock_handler(
 
     Response::builder()
         .status(StatusCode::SEE_OTHER)
-        .header(header::LOCATION, format!("/drives/{}", drive_id))
+        .header(header::LOCATION, redirect_to)
         .header(header::SET_COOKIE, cookie_val)
         .body(axum::body::Body::empty())
         .unwrap()
@@ -466,6 +641,177 @@ pub async fn drive_reset_lock_handler(
     Redirect::to(&format!("/drives/{}?ok=drive_unlocked", drive_id)).into_response()
 }
 
+pub async fn folder_unlock_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((drive_id, folder_id)): Path<(String, String)>,
+    Form(form): Form<UnlockDriveForm>,
+) -> Response {
+    let default_url = drive_target_url(&drive_id, Some(&folder_id));
+    let redirect_to = sanitize_return_to(&form.return_to, &drive_id, &default_url);
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next={}", redirect_to)).into_response();
+    };
+
+    let (drive, folder) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        if db::resolve_user_drive_role(&conn, &drive_id, &user)
+            .unwrap_or(None)
+            .is_none()
+        {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        }
+        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None) else {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response();
+        };
+        (d, fld)
+    };
+
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return Redirect::to(&redirect_to).into_response();
+    }
+
+    let valid = match &folder.password_hash {
+        Some(h) => crypto::verify_pin(form.password.trim(), h),
+        None => true,
+    };
+
+    {
+        let conn = state.db.lock().unwrap();
+        let _ = db::record_folder_unlock_attempt(
+            &conn,
+            &drive_id,
+            &folder_id,
+            &folder.name,
+            user.id,
+            valid,
+        );
+    }
+
+    if !valid {
+        return Redirect::to(&append_query(&redirect_to, "err", "invalid_folder_pw")).into_response();
+    }
+
+    let exp_unix = (Utc::now() + Duration::minutes(30)).timestamp();
+    let scope = format!("fld:{}", folder_id);
+    let token = crypto::sign_drive_unlock_token(&scope, user.id, exp_unix, &state.master_key);
+    let cookie_val = format!(
+        "{}={}; Path=/drives/{}; HttpOnly; SameSite=Lax; Max-Age=1800",
+        folder_cookie_name(&folder_id),
+        token,
+        drive_id
+    );
+
+    Response::builder()
+        .status(StatusCode::SEE_OTHER)
+        .header(header::LOCATION, redirect_to)
+        .header(header::SET_COOKIE, cookie_val)
+        .body(axum::body::Body::empty())
+        .unwrap()
+}
+
+pub async fn folder_lock_handler(
+    Path((drive_id, folder_id)): Path<(String, String)>,
+) -> Response {
+    let clear_cookie = format!(
+        "{}=; Path=/drives/{}; HttpOnly; SameSite=Lax; Max-Age=0",
+        folder_cookie_name(&folder_id),
+        drive_id
+    );
+    Response::builder()
+        .status(StatusCode::SEE_OTHER)
+        .header(header::LOCATION, format!("/drives/{}?ok=folder_locked", drive_id))
+        .header(header::SET_COOKIE, clear_cookie)
+        .body(axum::body::Body::empty())
+        .unwrap()
+}
+
+pub async fn drive_rename_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(drive_id): Path<String>,
+    Form(form): Form<RenameForm>,
+) -> Response {
+    let redirect_to = sanitize_return_to(&form.return_to, &drive_id, &format!("/drives/{}", drive_id));
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/drives").into_response();
+    };
+
+    let (drive, role) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        };
+        (d, r)
+    };
+
+    if !role.can_edit() {
+        return Redirect::to(&append_query(&redirect_to, "err", "forbidden")).into_response();
+    }
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
+    }
+
+    let clean_name = form.name.trim();
+    if clean_name.is_empty() || clean_name.chars().count() > 80 {
+        return Redirect::to(&append_query(&redirect_to, "err", "empty_drive_name")).into_response();
+    }
+
+    let ok = {
+        let conn = state.db.lock().unwrap();
+        db::rename_shared_drive(&conn, &drive_id, clean_name, user.id).unwrap_or(false)
+    };
+    if ok {
+        Redirect::to(&append_query(&redirect_to, "ok", "drive_renamed")).into_response()
+    } else {
+        Redirect::to(&append_query(&redirect_to, "err", "rename_failed")).into_response()
+    }
+}
+
+pub async fn drive_delete_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(drive_id): Path<String>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/drives").into_response();
+    };
+
+    let (drive, role) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        };
+        (d, r)
+    };
+
+    if !role.can_manage() {
+        return Redirect::to("/drives?err=forbidden").into_response();
+    }
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
+    }
+
+    let ok = {
+        let conn = state.db.lock().unwrap();
+        db::delete_shared_drive(&conn, &drive_id, user.id).unwrap_or(false)
+    };
+    if ok {
+        Redirect::to("/drives?ok=drive_deleted").into_response()
+    } else {
+        Redirect::to("/drives?err=db_error").into_response()
+    }
+}
+
 pub async fn drive_mkdir_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -483,7 +829,7 @@ pub async fn drive_mkdir_handler(
         return Redirect::to(&format!("/login?next={}", back_url)).into_response();
     };
 
-    let (drive, role) = {
+    let (drive, role, locked_anc) = {
         let conn = state.db.lock().unwrap();
         let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
@@ -491,15 +837,39 @@ pub async fn drive_mkdir_handler(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        (d, r)
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            parent_opt.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        (d, r, locked)
     };
 
     if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
         return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
     }
+    if locked_anc.is_some() {
+        return Redirect::to(&back_url).into_response();
+    }
     if !role.can_mkdir() {
         return Redirect::to(&format!("{}?err=forbidden", back_url)).into_response();
     }
+
+    let raw_pw = form.folder_password.trim();
+    let pw_hash = if !raw_pw.is_empty() {
+        if raw_pw.chars().count() < 4 {
+            return Redirect::to(&format!("{}?err=weak_folder_pw", back_url)).into_response();
+        }
+        match crypto::hash_pin(raw_pw) {
+            Ok(h) => Some(h),
+            Err(_) => return Redirect::to(&format!("{}?err=pw_hash_failed", back_url)).into_response(),
+        }
+    } else {
+        None
+    };
 
     let folder_id = crypto::generate_short_code(8);
     {
@@ -510,6 +880,7 @@ pub async fn drive_mkdir_handler(
             &folder_id,
             parent_opt.as_deref(),
             &form.name,
+            pw_hash.as_deref(),
             user.id,
         )
         .is_err()
@@ -519,6 +890,125 @@ pub async fn drive_mkdir_handler(
     }
 
     Redirect::to(&format!("{}?ok=folder_created", back_url)).into_response()
+}
+
+pub async fn folder_rename_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((drive_id, folder_id)): Path<(String, String)>,
+    Form(form): Form<RenameForm>,
+) -> Response {
+    let default_url = drive_target_url(&drive_id, Some(&folder_id));
+    let redirect_to = sanitize_return_to(&form.return_to, &drive_id, &default_url);
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next={}", redirect_to)).into_response();
+    };
+
+    let (drive, role, locked_anc, parent_url) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        };
+        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None) else {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response();
+        };
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            Some(&folder_id),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        let p_url = drive_target_url(&drive_id, fld.parent_id.as_deref());
+        (d, r, locked, p_url)
+    };
+
+    let target_url = if form.return_to.trim().is_empty() {
+        parent_url
+    } else {
+        redirect_to
+    };
+
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
+    }
+    if locked_anc.is_some() {
+        return Redirect::to(&drive_target_url(&drive_id, Some(&folder_id))).into_response();
+    }
+    if !role.can_edit() {
+        return Redirect::to(&append_query(&target_url, "err", "forbidden")).into_response();
+    }
+
+    let ok = {
+        let conn = state.db.lock().unwrap();
+        db::rename_subfolder(&conn, &drive_id, &folder_id, &form.name, user.id).unwrap_or(false)
+    };
+    if ok {
+        Redirect::to(&append_query(&target_url, "ok", "folder_renamed")).into_response()
+    } else {
+        Redirect::to(&append_query(&target_url, "err", "rename_failed")).into_response()
+    }
+}
+
+pub async fn folder_delete_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((drive_id, folder_id)): Path<(String, String)>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next=/drives/{}", drive_id)).into_response();
+    };
+
+    let (drive, role, locked_anc, parent_url) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        };
+        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None) else {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response();
+        };
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            Some(&folder_id),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        let p_url = drive_target_url(&drive_id, fld.parent_id.as_deref());
+        (d, r, locked, p_url)
+    };
+
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
+    }
+    if locked_anc.is_some() {
+        return Redirect::to(&drive_target_url(&drive_id, Some(&folder_id))).into_response();
+    }
+    if !role.can_edit() {
+        return Redirect::to(&append_query(&parent_url, "err", "forbidden")).into_response();
+    }
+
+    let deleted_parent = {
+        let conn = state.db.lock().unwrap();
+        db::delete_subfolder(&conn, &drive_id, &folder_id, user.id).unwrap_or(None)
+    };
+    match deleted_parent {
+        Some(pid) => Redirect::to(&append_query(
+            &drive_target_url(&drive_id, pid.as_deref()),
+            "ok",
+            "folder_deleted",
+        ))
+        .into_response(),
+        None => Redirect::to(&append_query(&parent_url, "err", "folder_not_found")).into_response(),
+    }
 }
 
 pub async fn drive_upload_handler(
@@ -571,6 +1061,31 @@ pub async fn drive_upload_handler(
     }
 
     let back_url = drive_target_url(&drive_id, folder_id.as_deref());
+    {
+        let conn = state.db.lock().unwrap();
+        if let Some(ref fid) = folder_id {
+            if db::get_subfolder_by_id(&conn, &drive_id, fid)
+                .unwrap_or(None)
+                .is_none()
+            {
+                return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
+                    .into_response();
+            }
+        }
+        if find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        )
+        .is_some()
+        {
+            return Redirect::to(&back_url).into_response();
+        }
+    }
+
     if files_to_save.is_empty() {
         return Redirect::to(&format!("{}?err=empty_file", back_url)).into_response();
     }
@@ -616,6 +1131,296 @@ pub async fn drive_upload_handler(
     Redirect::to(&format!("{}?ok=drive_uploaded", back_url)).into_response()
 }
 
+pub async fn drive_file_delete_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((drive_id, file_id)): Path<(String, String)>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next=/drives/{}", drive_id)).into_response();
+    };
+
+    let (drive, role, blob_info, locked_anc) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        };
+        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        else {
+            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id)).into_response();
+        };
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            info.folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        (d, r, info, locked)
+    };
+
+    let back_url = drive_target_url(&drive_id, blob_info.folder_id.as_deref());
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
+    }
+    if let Some(locked_fld) = locked_anc {
+        return Redirect::to(&drive_target_url(&drive_id, Some(&locked_fld.id))).into_response();
+    }
+    if !role.can_edit() {
+        return Redirect::to(&append_query(&back_url, "err", "forbidden")).into_response();
+    }
+
+    let deleted_folder = {
+        let conn = state.db.lock().unwrap();
+        db::delete_drive_file(&conn, &drive_id, &file_id, user.id).unwrap_or(None)
+    };
+    match deleted_folder {
+        Some(fid) => Redirect::to(&append_query(
+            &drive_target_url(&drive_id, fid.as_deref()),
+            "ok",
+            "file_deleted",
+        ))
+        .into_response(),
+        None => Redirect::to(&append_query(&back_url, "err", "file_not_found")).into_response(),
+    }
+}
+
+fn detect_preview_kind(filename: &str, mime_type: &str) -> &'static str {
+    let lower = filename.to_ascii_lowercase();
+    if mime_type == "application/pdf" || lower.ends_with(".pdf") {
+        "pdf"
+    } else if mime_type.starts_with("image/") {
+        "image"
+    } else if mime_type.starts_with("text/")
+        || mime_type == "application/json"
+        || mime_type == "application/xml"
+        || [
+            ".txt", ".csv", ".json", ".log", ".md", ".xml", ".yaml", ".yml", ".ini", ".conf",
+            ".rs", ".py", ".sql", ".css", ".html",
+        ]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+    {
+        "text"
+    } else {
+        "binary"
+    }
+}
+
+fn safe_inline_mime(mime_type: &str) -> &str {
+    match mime_type {
+        "application/pdf"
+        | "image/png"
+        | "image/jpeg"
+        | "image/gif"
+        | "image/webp"
+        | "image/bmp"
+        | "image/x-icon" => mime_type,
+        _ => "text/plain; charset=utf-8",
+    }
+}
+
+pub async fn drive_file_preview_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Path((drive_id, file_id)): Path<(String, String)>,
+    Query(q): Query<DriveQuery>,
+) -> Response {
+    let next_path = format!("/drives/{}/files/{}/preview", drive_id, file_id);
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next={}", next_path)).into_response();
+    };
+    let is_rtl = is_rtl_request(&headers);
+    let client_ip = extract_client_ip(&headers, addr);
+
+    let (drive, role, blob_info, locked_anc, breadcrumbs) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return Redirect::to("/drives?err=drive_not_found").into_response();
+        };
+        let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+            return Redirect::to("/drives?err=forbidden").into_response();
+        };
+        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        else {
+            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id)).into_response();
+        };
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            info.folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        let bc = if let Some(ref fid) = info.folder_id {
+            db::get_folder_ancestors(&conn, &drive_id, fid)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| db::DriveBreadcrumb {
+                    id: a.id,
+                    name: a.name,
+                    previous_name: a.previous_name,
+                    has_password: a.has_password,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (d, r, info, locked, bc)
+    };
+
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
+        return render_unlock_prompt(
+            is_rtl,
+            client_ip,
+            user,
+            drive,
+            role.can_manage(),
+            None,
+            next_path,
+            q,
+        );
+    }
+
+    if let Some(locked_fld) = locked_anc {
+        return render_unlock_prompt(
+            is_rtl,
+            client_ip,
+            user,
+            drive,
+            role.can_manage(),
+            Some(locked_fld),
+            next_path,
+            q,
+        );
+    }
+
+    let blob_path = state.blob_dir.join(&blob_info.stored_blob_name);
+    let Ok(ciphertext) = fs::read(&blob_path) else {
+        return (StatusCode::NOT_FOUND, "Encrypted blob missing").into_response();
+    };
+    let Ok(plaintext) = crypto::decrypt_bytes(&ciphertext, &blob_info.nonce_hex, &state.master_key)
+    else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
+    };
+
+    {
+        let conn = state.db.lock().unwrap();
+        let _ = db::record_drive_file_preview(
+            &conn,
+            &drive_id,
+            &blob_info.file_id,
+            blob_info.version_num,
+            &blob_info.name,
+            user.id,
+        );
+    }
+
+    let preview_kind = detect_preview_kind(&blob_info.name, &blob_info.mime_type).to_string();
+    const MAX_PREVIEW_BYTES: usize = 256 * 1024;
+    let (preview_text, preview_truncated) = if preview_kind == "text" {
+        let truncated = plaintext.len() > MAX_PREVIEW_BYTES;
+        let slice = if truncated {
+            &plaintext[..MAX_PREVIEW_BYTES]
+        } else {
+            &plaintext[..]
+        };
+        (String::from_utf8_lossy(slice).into_owned(), truncated)
+    } else {
+        (String::new(), false)
+    };
+
+    let size_display = format_bytes(blob_info.file_size_bytes);
+    let can_download = !drive.preview_only || role != DriveRole::ReadOnly;
+    let back_url = drive_target_url(&drive_id, blob_info.folder_id.as_deref());
+
+    render_html(DrivePreviewTemplate {
+        is_rtl,
+        client_ip,
+        current_user: Some(user),
+        drive,
+        file: blob_info,
+        size_display,
+        preview_kind,
+        preview_text,
+        preview_truncated,
+        can_download,
+        breadcrumbs,
+        back_url,
+        flash_ok: translate_flash(q.ok, is_rtl),
+        flash_err: translate_flash(q.err, is_rtl),
+    })
+}
+
+pub async fn drive_file_inline_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((drive_id, file_id)): Path<(String, String)>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return (StatusCode::UNAUTHORIZED, "Authentication required").into_response();
+    };
+
+    let (drive, blob_info, locked_anc) = {
+        let conn = state.db.lock().unwrap();
+        let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
+            return (StatusCode::NOT_FOUND, "Drive not found").into_response();
+        };
+        if db::resolve_user_drive_role(&conn, &drive_id, &user)
+            .unwrap_or(None)
+            .is_none()
+        {
+            return (StatusCode::FORBIDDEN, "Access denied").into_response();
+        }
+        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        else {
+            return (StatusCode::NOT_FOUND, "File not found").into_response();
+        };
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            info.folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        (d, info, locked)
+    };
+
+    if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) || locked_anc.is_some() {
+        return (StatusCode::FORBIDDEN, "Drive or folder PIN locked").into_response();
+    }
+
+    let blob_path = state.blob_dir.join(&blob_info.stored_blob_name);
+    let Ok(ciphertext) = fs::read(&blob_path) else {
+        return (StatusCode::NOT_FOUND, "Encrypted blob missing").into_response();
+    };
+    let Ok(plaintext) = crypto::decrypt_bytes(&ciphertext, &blob_info.nonce_hex, &state.master_key)
+    else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
+    };
+
+    let safe_name = blob_info.name.replace('"', "_");
+    let inline_mime = safe_inline_mime(&blob_info.mime_type);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, inline_mime)
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("inline; filename=\"{}\"", safe_name),
+        )
+        .header("X-Content-Type-Options", "nosniff")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(plaintext))
+        .unwrap()
+}
+
 pub async fn drive_file_download_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -625,7 +1430,7 @@ pub async fn drive_file_download_handler(
         return Redirect::to(&format!("/login?next=/drives/{}", drive_id)).into_response();
     };
 
-    let (drive, role, blob_info) = {
+    let (drive, role, blob_info, locked_anc) = {
         let conn = state.db.lock().unwrap();
         let Some(d) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return (StatusCode::NOT_FOUND, "Drive not found").into_response();
@@ -637,11 +1442,22 @@ pub async fn drive_file_download_handler(
         else {
             return (StatusCode::NOT_FOUND, "File not found").into_response();
         };
-        (d, r, info)
+        let locked = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            info.folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
+        (d, r, info, locked)
     };
 
     if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
         return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
+    }
+    if let Some(locked_fld) = locked_anc {
+        return Redirect::to(&drive_target_url(&drive_id, Some(&locked_fld.id))).into_response();
     }
 
     if drive.preview_only && role == DriveRole::ReadOnly {
