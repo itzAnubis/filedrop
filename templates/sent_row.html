@@ -1,9 +1,10 @@
 <tr id="sent-row-{{ item.id }}">
   <td>
     <strong>{{ item.original_filename }}</strong><br>
+    <span class="short-link-box">/d/{{ item.id }}</span>
     <span class="muted mono">
       {% if is_rtl %}
-        {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}قسم كامل{% else %}عبر الرابط{% endif %}
+        {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}أقسام{% else %}عبر الرابط{% endif %}
       {% else %}
         {{ item.visibility_mode }}
       {% endif %}

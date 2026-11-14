@@ -46,8 +46,15 @@
       </div>
 
       <div class="form-group" id="department-group" style="display:none;">
-        <label for="target_department">{% if is_rtl %}القسم المستهدف{% else %}Target Department{% endif %}</label>
-        <input id="target_department" name="target_department" type="text" placeholder="{% if is_rtl %}مثال: Logistics{% else %}e.g. Logistics{% endif %}">
+        <label>{% if is_rtl %}الأقسام المستهدفة (اختر قسماً أو أكثر){% else %}Target Departments (Multi-Select){% endif %}</label>
+        <div class="checkbox-list">
+          {% for dept in departments %}
+          <label class="checkbox-item">
+            <input type="checkbox" name="target_departments" value="{{ dept }}">
+            <span>{{ dept }}</span>
+          </label>
+          {% endfor %}
+        </div>
       </div>
 
       <div class="form-group">
@@ -99,7 +106,7 @@
             {% for item in inbox %}
             <tr>
               <td><strong>{{ item.original_filename }}</strong><br><span class="muted mono">{{ item.mime_type }}</span></td>
-              <td class="mono">{{ item.file_size_bytes }} {% if is_rtl %}بايت{% else %}B{% endif %}</td>
+              <td class="mono">{{ item.display_size(is_rtl) }}</td>
               <td>
                 {% if item.has_pin %}
                 <span class="badge badge-pin">{% if is_rtl %}رمز PIN{% else %}PIN{% endif %}</span>
@@ -139,9 +146,10 @@
             <tr id="sent-row-{{ item.id }}">
               <td>
                 <strong>{{ item.original_filename }}</strong><br>
+                <span class="short-link-box">/d/{{ item.id }}</span>
                 <span class="muted mono">
                   {% if is_rtl %}
-                    {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}قسم كامل{% else %}عبر الرابط{% endif %}
+                    {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}أقسام{% else %}عبر الرابط{% endif %}
                   {% else %}
                     {{ item.visibility_mode }}
                   {% endif %}
@@ -198,10 +206,27 @@ function toggleVisibilityFields(mode) {
 }
 function copyDropLink(id, btn) {
   const url = window.location.origin + '/d/' + id;
-  navigator.clipboard?.writeText(url);
-  const old = btn.textContent;
-  btn.textContent = '{% if is_rtl %}تم النسخ{% else %}Copied!{% endif %}';
-  setTimeout(() => { btn.textContent = old; }, 1500);
+  const done = () => {
+    const old = btn.textContent;
+    btn.textContent = '{% if is_rtl %}تم النسخ{% else %}Copied!{% endif %}';
+    setTimeout(() => { btn.textContent = old; }, 1500);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(url).then(done).catch(() => fallbackCopy(url, done));
+  } else {
+    fallbackCopy(url, done);
+  }
+}
+function fallbackCopy(text, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+  cb();
 }
 </script>
 {% endblock %}

@@ -4,14 +4,14 @@ pub mod users;
 
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
 pub use transfers::{
-    create_transfer, get_transfer_gate_info, is_explicit_recipient, list_recipient_inbox,
-    list_sender_vault, list_transfer_recipients, record_recipient_download, record_recipient_view,
-    revoke_transfer, soft_delete_transfer, sync_archived_transfers, NewTransfer, RecipientActivity,
-    TransferGateInfo, TransferSummary,
+    create_transfer, department_matches, get_transfer_gate_info, is_explicit_recipient,
+    list_recipient_inbox, list_sender_vault, list_transfer_recipients, record_recipient_download,
+    record_recipient_view, revoke_transfer, soft_delete_transfer, sync_archived_transfers,
+    NewTransfer, RecipientActivity, TransferGateInfo, TransferSummary,
 };
 pub use users::{
-    count_users, create_user, get_user_by_id, get_user_by_username, list_active_users, list_users,
-    set_user_active, UserRecord,
+    count_users, create_user, get_user_by_id, get_user_by_username, list_active_users,
+    list_departments, list_users, set_user_active, UserRecord,
 };
 
 use rusqlite::{Connection, Result};
@@ -69,6 +69,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             is_locked           INTEGER NOT NULL DEFAULT 0 CHECK (is_locked IN (0, 1)),
             max_downloads       INTEGER CHECK (max_downloads IS NULL OR max_downloads > 0),
             download_count      INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
+            recipient_downloads INTEGER NOT NULL DEFAULT 0 CHECK (recipient_downloads >= 0),
             note                TEXT,
             expires_at          TEXT NOT NULL,
             archived_at         TEXT,
@@ -145,6 +146,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         [],
     );
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN note TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE transfers ADD COLUMN recipient_downloads INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
 
     Ok(())
 }

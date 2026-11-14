@@ -12,9 +12,10 @@
   {% endmatch %}
 
   <div style="margin-bottom:1.25rem;">
+    <p><strong>{% if is_rtl %}رابط المشاركة القصير:{% else %}Short Share Link:{% endif %}</strong> <span class="short-link-box">/d/{{ info.id }}</span></p>
     <p><strong>{% if is_rtl %}اسم الملف:{% else %}Filename:{% endif %}</strong> {{ info.original_filename }}</p>
     <p><strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}</p>
-    <p><strong>{% if is_rtl %}النوع / الحجم:{% else %}Type / Size:{% endif %}</strong> <span class="mono">{{ info.mime_type }} ({{ info.file_size_bytes }} {% if is_rtl %}بايت{% else %}B{% endif %})</span></p>
+    <p><strong>{% if is_rtl %}النوع / الحجم:{% else %}Type / Size:{% endif %}</strong> <span class="mono">{{ info.mime_type }} ({{ info.display_size(is_rtl) }})</span></p>
     <p><strong>SHA-256:</strong> <span class="mono" style="word-break:break-all;">{{ info.sha256_hash }}</span></p>
     {% match info.note %}
     {% when Some with (n) %}
@@ -29,12 +30,16 @@
     <div class="alert alert-error">{{ unavailable_reason.as_ref().unwrap() }}</div>
   {% else %}
     <form method="post" action="/d/{{ info.id }}/download">
-      {% if info.has_pin && !is_sender %}
-      <div class="form-group">
-        <label for="pin">{% if is_rtl %}أدخل رمز الحماية (PIN){% else %}Enter Transfer PIN{% endif %}</label>
-        <input id="pin" name="pin" type="password" required autofocus>
-      </div>
-      {% endif %}
+      {% match current_user %}
+      {% when Some with (u) %}
+        {% if info.has_pin && !is_sender && u.role != "admin" %}
+        <div class="form-group">
+          <label for="pin">{% if is_rtl %}أدخل رمز الحماية (PIN){% else %}Enter Transfer PIN{% endif %}</label>
+          <input id="pin" name="pin" type="password" required autofocus>
+        </div>
+        {% endif %}
+      {% when None %}
+      {% endmatch %}
       <button type="submit" class="btn btn-success" style="width:100%;">
         {% if is_rtl %}فك التشفير والتنزيل{% else %}Decrypt &amp; Download{% endif %}
       </button>

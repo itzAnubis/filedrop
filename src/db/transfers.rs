@@ -20,6 +20,41 @@ pub struct TransferSummary {
     pub created_at: String,
 }
 
+pub fn format_size(bytes: i64, is_rtl: bool) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    const KB: f64 = 1024.0;
+    let b = bytes as f64;
+    if b >= MB {
+        if is_rtl {
+            format!("{:.2} م.ب", b / MB)
+        } else {
+            format!("{:.2} MB", b / MB)
+        }
+    } else {
+        let kb = (b / KB).max(0.1);
+        if is_rtl {
+            format!("{:.1} ك.ب", kb)
+        } else {
+            format!("{:.1} KB", kb)
+        }
+    }
+}
+
+impl TransferSummary {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        format_size(self.file_size_bytes, *is_rtl)
+    }
+}
+
+pub fn department_matches(target_department: Option<&str>, user_dept: &str) -> bool {
+    let Some(raw) = target_department else {
+        return false;
+    };
+    raw.split(',')
+        .map(str::trim)
+        .any(|d| !d.is_empty() && d == user_dept)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TransferGateInfo {
     pub id: String,
@@ -40,6 +75,12 @@ pub struct TransferGateInfo {
     pub archived_at: Option<String>,
     pub revoked_at: Option<String>,
     pub deleted_at: Option<String>,
+}
+
+impl TransferGateInfo {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        format_size(self.file_size_bytes, *is_rtl)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -132,7 +173,7 @@ pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
            AND deleted_at IS NULL
            AND (
                expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-               OR (max_downloads IS NOT NULL AND download_count >= max_downloads)
+               OR (max_downloads IS NOT NULL AND recipient_downloads >= max_downloads)
            )",
     )?;
     let ids: Vec<String> = stmt
@@ -150,7 +191,7 @@ pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
            AND deleted_at IS NULL
            AND (
                expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-               OR (max_downloads IS NOT NULL AND download_count >= max_downloads)
+               OR (max_downloads IS NOT NULL AND recipient_downloads >= max_downloads)
            )",
         [],
     )?;
@@ -344,10 +385,14 @@ pub fn list_recipient_inbox(
            AND t.revoked_at IS NULL
            AND t.archived_at IS NULL
            AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-           AND (t.max_downloads IS NULL OR t.download_count < t.max_downloads)
+           AND (t.max_downloads IS NULL OR t.recipient_downloads < t.max_downloads)
            AND (
                (t.visibility_mode = 'specific_users' AND tr.user_id = ?1)
-               OR (t.visibility_mode = 'department' AND t.target_department = ?2)
+               OR (
+                   t.visibility_mode = 'department'
+                   AND (',' || REPLACE(COALESCE(t.target_department, ''), ' ', '') || ',')
+                       LIKE ('%,' || REPLACE(?2, ' ', '') || ',%')
+               )
            )
          ORDER BY t.created_at DESC",
     )?;

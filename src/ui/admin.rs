@@ -24,6 +24,8 @@ pub struct CreateUserForm {
     pub username: String,
     pub full_name: String,
     pub department: String,
+    #[serde(default)]
+    pub new_department: String,
     pub role: String,
     #[serde(default)]
     pub bound_ip: String,
@@ -50,6 +52,7 @@ struct AdminUsersTemplate {
     client_ip: String,
     current_user: Option<db::UserRecord>,
     users: Vec<db::UserRecord>,
+    departments: Vec<String>,
     flash_ok: Option<String>,
     flash_err: Option<String>,
 }
@@ -107,12 +110,14 @@ pub async fn admin_users_page(
     let is_rtl = is_rtl_request(&headers);
     let conn = state.db.lock().unwrap();
     let users = db::list_users(&conn).unwrap_or_default();
+    let departments = db::list_departments(&conn).unwrap_or_default();
 
     render_html(AdminUsersTemplate {
         is_rtl,
         client_ip: extract_client_ip(&headers, addr),
         current_user: Some(user),
         users,
+        departments,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })
@@ -145,12 +150,22 @@ pub async fn admin_create_user(
         Some(form.bound_ip.trim())
     };
 
+    let resolved_dept = if form.department == "__new__" {
+        form.new_department.trim()
+    } else {
+        form.department.trim()
+    };
+
+    if resolved_dept.is_empty() {
+        return Redirect::to("/admin/users?err=user_create_failed").into_response();
+    }
+
     let conn = state.db.lock().unwrap();
     match db::create_user(
         &conn,
         form.username.trim(),
         form.full_name.trim(),
-        form.department.trim(),
+        resolved_dept,
         role,
         bound_ip,
         &pw_hash,

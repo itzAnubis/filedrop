@@ -155,6 +155,17 @@ pub fn verify_session_token(token: &str, exp_now_unix: i64, key: &[u8; 32]) -> O
     }
 }
 
+/// Generates a short, lowercase, paper-friendly transfer ID (avoids 0/o/1/l/i).
+pub fn generate_short_code(len: usize) -> String {
+    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    let mut bytes = vec![0u8; len];
+    rand::rng().fill_bytes(&mut bytes);
+    bytes
+        .into_iter()
+        .map(|b| ALPHABET[(b as usize) % ALPHABET.len()] as char)
+        .collect()
+}
+
 fn keyed_sha256(key: &[u8; 32], msg: &[u8]) -> String {
     let mut ipad = [0x36u8; 64];
     let mut opad = [0x5cu8; 64];

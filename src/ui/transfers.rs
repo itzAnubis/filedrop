@@ -23,6 +23,7 @@ struct DashboardTemplate {
     client_ip: String,
     current_user: Option<db::UserRecord>,
     active_users: Vec<db::UserRecord>,
+    departments: Vec<String>,
     inbox: Vec<db::TransferSummary>,
     sent: Vec<db::TransferSummary>,
     flash_ok: Option<String>,
@@ -62,6 +63,7 @@ pub async fn dashboard_page(
     let is_rtl = is_rtl_request(&headers);
     let conn = state.db.lock().unwrap();
     let active_users = db::list_active_users(&conn).unwrap_or_default();
+    let departments = db::list_departments(&conn).unwrap_or_default();
     let inbox = db::list_recipient_inbox(&conn, user.id, &user.department).unwrap_or_default();
     let sent = db::list_sender_vault(&conn, user.id).unwrap_or_default();
 
@@ -70,6 +72,7 @@ pub async fn dashboard_page(
         client_ip: extract_client_ip(&headers, addr),
         current_user: Some(user),
         active_users,
+        departments,
         inbox,
         sent,
         flash_ok: translate_flash(q.ok, is_rtl),
@@ -114,7 +117,7 @@ fn check_gate_availability(
         });
     }
 
-    if user.id != info.sender_id {
+    if user.id != info.sender_id && user.role != "admin" {
         if info.archived_at.is_some() {
             return Some(if is_rtl {
                 "انتهت صلاحية هذا الملف أو تم استنفاد عدد التنزيلات.".to_string()
@@ -124,7 +127,7 @@ fn check_gate_availability(
         }
         let allowed = match info.visibility_mode.as_str() {
             "link_only" => true,
-            "department" => info.target_department.as_deref() == Some(user.department.as_str()),
+            "department" => db::department_matches(info.target_department.as_deref(), &user.department),
             "specific_users" => db::is_explicit_recipient(conn, &info.id, user.id),
             _ => false,
         };

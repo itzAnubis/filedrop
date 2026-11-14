@@ -47,7 +47,7 @@ pub async fn process_multipart_upload(
     let mut filename = String::new();
     let mut file_bytes: Vec<u8> = Vec::new();
     let mut visibility_mode = "specific_users".to_string();
-    let mut target_department: Option<String> = None;
+    let mut target_departments: Vec<String> = Vec::new();
     let mut recipient_ids: Vec<i64> = Vec::new();
     let mut pin: Option<String> = None;
     let mut note: Option<String> = None;
@@ -70,10 +70,13 @@ pub async fn process_multipart_upload(
                     visibility_mode = v;
                 }
             }
-            "target_department" => {
+            "target_department" | "target_departments" => {
                 if let Ok(v) = field.text().await {
-                    if !v.trim().is_empty() {
-                        target_department = Some(v.trim().to_string());
+                    for part in v.split(',') {
+                        let trimmed = part.trim();
+                        if !trimmed.is_empty() && !target_departments.iter().any(|d| d == trimmed) {
+                            target_departments.push(trimmed.to_string());
+                        }
                     }
                 }
             }
@@ -145,7 +148,7 @@ pub async fn process_multipart_upload(
         None => None,
     };
 
-    let transfer_id = Uuid::new_v4().simple().to_string();
+    let transfer_id = crypto::generate_short_code(7);
     let stored_blob_name = format!("{}.enc", Uuid::new_v4());
     let blob_path = state.blob_dir.join(&stored_blob_name);
 
@@ -154,6 +157,12 @@ pub async fn process_multipart_upload(
     let expires_at = (Utc::now() + Duration::hours(expires_in_hours))
         .format("%Y-%m-%dT%H:%M:%S%.3fZ")
         .to_string();
+
+    let target_department = if target_departments.is_empty() {
+        None
+    } else {
+        Some(target_departments.join(","))
+    };
 
     let conn = state.db.lock().unwrap();
     let insert_res = db::create_transfer(
@@ -204,11 +213,11 @@ pub fn execute_download(
     let conn = state.db.lock().unwrap();
     let _ = db::sync_archived_transfers(&conn);
 
-    let actor_dept: String = conn
+    let (actor_dept, actor_role): (String, String) = conn
         .query_row(
-            "SELECT department FROM users WHERE id = ?1 AND is_active = 1",
+            "SELECT department, role FROM users WHERE id = ?1 AND is_active = 1",
             params![actor_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(|_| DownloadError::UnauthorizedUser)?;
 
@@ -258,7 +267,8 @@ pub fn execute_download(
     }
 
     let is_sender = actor_id == sender_id;
-    if !is_sender {
+    let is_admin = actor_role == "admin";
+    if !is_sender && !is_admin {
         if archived_at.is_some() {
             return Err(DownloadError::Gone(
                 "This transfer has expired and is archived for the sender".to_string(),
@@ -267,7 +277,7 @@ pub fn execute_download(
 
         let allowed = match visibility_mode.as_str() {
             "link_only" => true,
-            "department" => target_department.as_deref() == Some(actor_dept.as_str()),
+            "department" => db::department_matches(target_department.as_deref(), &actor_dept),
             "specific_users" => db::is_explicit_recipient(&conn, transfer_id, actor_id),
             _ => false,
         };
@@ -311,12 +321,19 @@ pub fn execute_download(
     let plaintext = crypto::decrypt_bytes(&ciphertext, &nonce_hex, &state.master_key)
         .map_err(DownloadError::DecryptFailed)?;
 
-    if !is_sender {
+    // Always count every download (sender, admin, and recipients) in total numbers & per-user activity
+    let _ = conn.execute(
+        "UPDATE transfers SET download_count = download_count + 1 WHERE id = ?1",
+        params![transfer_id],
+    );
+    let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
+
+    // Only non-sender, non-admin downloads count toward the recipient max_downloads limit
+    if !is_sender && !is_admin {
         let _ = conn.execute(
-            "UPDATE transfers SET download_count = download_count + 1 WHERE id = ?1",
+            "UPDATE transfers SET recipient_downloads = recipient_downloads + 1 WHERE id = ?1",
             params![transfer_id],
         );
-        let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
         let _ = db::sync_archived_transfers(&conn);
     }
 
@@ -328,6 +345,8 @@ pub fn execute_download(
         "DOWNLOAD_OK",
         if is_sender {
             "Sender downloaded own vault copy"
+        } else if is_admin {
+            "Admin downloaded file"
         } else {
             "Recipient downloaded file"
         },

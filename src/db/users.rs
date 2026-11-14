@@ -106,3 +106,11 @@ pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Resu
     )?;
     Ok(changed > 0)
 }
+
+pub fn list_departments(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT department FROM users WHERE TRIM(department) != '' ORDER BY department ASC",
+    )?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    rows.collect()
+}
