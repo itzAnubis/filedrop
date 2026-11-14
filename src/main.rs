@@ -15,13 +15,12 @@ use std::{
     collections::HashMap,
     fs,
     net::SocketAddr,
-    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration as StdDuration,
 };
 use tower_http::limit::RequestBodyLimitLayer;
 
-fn build_router(state: AppState) -> Router {
+fn build_router_with_limit(state: AppState, max_upload_mb: usize) -> Router {
     Router::new()
         // Static embedded assets & language toggle
         .route("/static/{*path}", get(ui::serve_static))
@@ -69,29 +68,41 @@ fn build_router(state: AppState) -> Router {
         .route("/api/sent", get(api::get_sent))
         .route("/api/transfers/{id}/download", post(api::download_transfer))
         .route("/api/transfers/{id}", delete(api::soft_delete_handler))
-        // Allow uploads up to 250 MB
-        .layer(RequestBodyLimitLayer::new(250 * 1024 * 1024))
+        // Allow uploads up to configured max MB (default 250 MB)
+        .layer(RequestBodyLimitLayer::new(max_upload_mb * 1024 * 1024))
         .with_state(state)
+}
+
+#[cfg(test)]
+fn build_router(state: AppState) -> Router {
+    build_router_with_limit(state, 250)
 }
 
 #[tokio::main]
 async fn main() {
-    fs::create_dir_all("storage/blobs").expect("Failed to create storage/blobs directory");
+    let cfg = state::AppConfig::load();
+    fs::create_dir_all(&cfg.blob_dir).expect("Failed to create blob storage directory");
+    if let Some(parent) = std::path::Path::new(&cfg.db_path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).expect("Failed to create database directory");
+    }
 
-    let conn = db::open_db("storage/filedrop.db").expect("Failed to initialize SQLite database");
+    let conn = db::open_db(&cfg.db_path).expect("Failed to initialize SQLite database");
     state::seed_default_users(&conn);
 
     let state = AppState {
         db: Arc::new(Mutex::new(conn)),
-        blob_dir: PathBuf::from("storage/blobs"),
-        master_key: state::load_master_key(),
+        blob_dir: cfg.blob_dir.clone(),
+        master_key: cfg.master_key,
         login_failures: Arc::new(Mutex::new(HashMap::new())),
     };
 
-    // Background Reaper: archives expired/exhausted transfers every 60 seconds
+    // Background Reaper: archives expired/exhausted transfers periodically
     let reaper_db = Arc::clone(&state.db);
+    let reaper_secs = cfg.reaper_interval_secs;
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(StdDuration::from_secs(60));
+        let mut interval = tokio::time::interval(StdDuration::from_secs(reaper_secs));
         loop {
             interval.tick().await;
             if let Ok(conn) = reaper_db.lock() {
@@ -100,15 +111,10 @@ async fn main() {
         }
     });
 
-    let bind_str = std::env::var("FILEDROP_BIND").unwrap_or_else(|_| "0.0.0.0:8082".to_string());
-    let addr: SocketAddr = bind_str
-        .parse()
-        .expect("FILEDROP_BIND must be a valid IP:PORT (e.g. 0.0.0.0:8082)");
+    let app = build_router_with_limit(state, cfg.max_upload_mb);
+    println!("FileDrop Vault listening on http://{}", cfg.bind_addr);
 
-    let app = build_router(state);
-    println!("FileDrop Vault listening on http://{}", addr);
-
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(cfg.bind_addr).await.unwrap();
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -123,6 +129,7 @@ mod tests {
     use axum::body::Body;
     use axum::extract::ConnectInfo;
     use axum::http::{header, Request, StatusCode};
+    use std::path::PathBuf;
     use tower::ServiceExt;
     use uuid::Uuid;
 
