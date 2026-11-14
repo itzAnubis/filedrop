@@ -1,8 +1,15 @@
 pub mod audit;
+pub mod drives;
 pub mod transfers;
 pub mod users;
 
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
+pub use drives::{
+    create_shared_drive, create_subfolder, get_drive_by_id, get_drive_file_for_download,
+    list_accessible_drives, list_drive_events, list_folder_contents, record_drive_file_download,
+    record_drive_unlock_attempt, resolve_user_drive_role, upload_drive_file, DriveBreadcrumb,
+    DriveEventRecord, DriveFolderRecord, DriveRole, SharedDriveRecord,
+};
 pub use transfers::{
     archive_transfer, create_transfer, department_matches, get_command_stats,
     get_transfer_gate_info, is_explicit_recipient, list_department_stats, list_recipient_inbox,
@@ -152,6 +159,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "ALTER TABLE transfers ADD COLUMN recipient_downloads INTEGER NOT NULL DEFAULT 0",
         [],
     );
+
+    drives::init_drive_schema(conn)?;
 
     Ok(())
 }

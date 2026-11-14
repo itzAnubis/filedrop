@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}{{ drive.name }} — FileDrop{% endblock %}
+{% block content %}
+
+{% match flash_ok %}
+{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% match flash_err %}
+{% when Some with (msg) %}<div class="alert alert-err">{{ msg }}</div>{% when None %}{% endmatch %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
+    <div>
+      <h2 style="margin:0;">
+        📁 {{ drive.name }}
+        <span class="badge mono" style="font-size:0.78rem;">rev #{{ drive.current_revision }}</span>
+        <span class="badge" style="font-size:0.78rem;">{{ user_role }}</span>
+      </h2>
+      {% if !drive.description.is_empty() %}
+      <p style="margin:0.25rem 0 0;color:var(--muted);font-size:0.88rem;">{{ drive.description }}</p>
+      {% endif %}
+    </div>
+    <div style="display:flex;gap:0.5rem;align-items:center;">
+      {% match drive.password_hash %}
+      {% when Some with (_) %}
+      <form method="post" action="/drives/{{ drive.id }}/lock" style="margin:0;">
+        <button type="submit" class="btn btn-secondary btn-sm">
+          🔒 {% if is_rtl %}قفل المجلد الآن{% else %}Lock Now{% endif %}
+        </button>
+      </form>
+      {% when None %}{% endmatch %}
+      <a class="btn btn-secondary btn-sm" href="/drives">
+        {% if is_rtl %}كل المجلدات{% else %}All Drives{% endif %}
+      </a>
+    </div>
+  </div>
+
+  <!-- Breadcrumbs -->
+  <div style="margin-top:0.9rem;padding:0.45rem 0.75rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:0.88rem;display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+    <a href="/drives/{{ drive.id }}" style="font-weight:600;">🏠 {{ drive.name }}</a>
+    {% for bc in breadcrumbs %}
+    <span style="color:var(--muted);">/</span>
+    <a href="/drives/{{ drive.id }}/folder/{{ bc.id }}" style="font-weight:600;">{{ bc.name }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+{% if can_mkdir || can_upload %}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem;margin-bottom:1rem;">
+  {% if can_mkdir %}
+  <div class="card" style="margin-bottom:0;">
+    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}مجلد فرعي جديد{% else %}New Subfolder{% endif %}</h3>
+    <form method="post" action="/drives/{{ drive.id }}/mkdir" style="display:flex;gap:0.5rem;align-items:center;">
+      <input type="hidden" name="parent_id" value="{{ current_folder_id }}">
+      <input type="text" name="name" required placeholder="{% if is_rtl %}اسم المجلد الفرعي{% else %}Subfolder name{% endif %}" style="flex:1;">
+      <button type="submit" class="btn btn-secondary">{% if is_rtl %}إنشاء{% else %}Create{% endif %}</button>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if can_upload %}
+  <div class="card" style="margin-bottom:0;">
+    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}رفع ملفات مشفرة (يدعم السحب والإفلات){% else %}Upload Encrypted Files (Drag & Drop){% endif %}</h3>
+    <form method="post" action="/drives/{{ drive.id }}/upload" enctype="multipart/form-data" id="drive-upload-form">
+      <input type="hidden" name="folder_id" value="{{ current_folder_id }}">
+      <div id="dropzone" style="border:2px dashed var(--border);padding:0.75rem;border-radius:var(--radius);background:var(--surface-2);text-align:center;cursor:pointer;">
+        <input type="file" name="files" id="drive-files-input" multiple required style="width:100%;">
+        <div style="font-size:0.8rem;color:var(--muted);margin-top:0.35rem;">
+          {% if is_rtl %}رفع ملف بنفس الاسم ينشئ إصداراً جديداً تلقائياً (v2, v3...).{% else %}Uploading a duplicate filename automatically creates a new version (v2, v3...).{% endif %}
+        </div>
+      </div>
+      <div style="margin-top:0.6rem;text-align:end;">
+        <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}تشفير ورفع{% else %}Encrypt & Upload{% endif %}</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h3 style="margin-top:0;">{% if is_rtl %}محتويات المجلد{% else %}Contents{% endif %}</h3>
+  {% if folders.is_empty() && files.is_empty() %}
+  <p style="color:var(--muted);margin:0;">{% if is_rtl %}هذا المجلد فارغ حالياً.{% else %}This folder is currently empty.{% endif %}</p>
+  {% else %}
+  <div style="overflow-x:auto;">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
+          <th>{% if is_rtl %}الإصدار / النوع{% else %}Version / Type{% endif %}</th>
+          <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+          <th>{% if is_rtl %}بواسطة{% else %}By{% endif %}</th>
+          <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for fld in folders %}
+        <tr>
+          <td>
+            <a href="/drives/{{ drive.id }}/folder/{{ fld.id }}" style="font-weight:700;">
+              📁 {{ fld.name }}
+            </a>
+          </td>
+          <td><span class="badge">{% if is_rtl %}مجلد{% else %}Folder{% endif %}</span></td>
+          <td class="mono">-</td>
+          <td>{{ fld.created_by_name }}</td>
+          <td class="mono">-</td>
+          <td>
+            <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/folder/{{ fld.id }}">
+              {% if is_rtl %}فتح{% else %}Open{% endif %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+
+        {% for f in files %}
+        <tr>
+          <td style="font-weight:600;">📄 {{ f.name }}</td>
+          <td>
+            <span class="badge mono">v{{ f.current_version }}</span>
+            <span style="font-size:0.78rem;color:var(--muted);">{{ f.mime_type }}</span>
+          </td>
+          <td class="mono" style="font-size:0.84rem;">{{ f.size_display }}</td>
+          <td style="font-size:0.84rem;">{{ f.uploaded_by_name }}</td>
+          <td class="mono" style="font-size:0.84rem;">{{ f.download_count }}</td>
+          <td>
+            <a class="btn btn-primary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/download">
+              {% if is_rtl %}تنزيل{% else %}Download{% endif %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0;">{% if is_rtl %}سجل نشاط المجلد{% else %}Drive Activity Timeline{% endif %}</h3>
+  {% if events.is_empty() %}
+  <p style="color:var(--muted);margin:0;">{% if is_rtl %}لا توجد أحداث بعد.{% else %}No activity recorded yet.{% endif %}</p>
+  {% else %}
+  <div style="overflow-x:auto;">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}المراجعة{% else %}Rev{% endif %}</th>
+          <th>{% if is_rtl %}الحدث{% else %}Action{% endif %}</th>
+          <th>{% if is_rtl %}المستخدم{% else %}Actor{% endif %}</th>
+          <th>{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</th>
+          <th>{% if is_rtl %}الوقت{% else %}Time{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in events %}
+        <tr>
+          <td class="mono" style="font-size:0.82rem;">#{{ ev.revision_num }}</td>
+          <td><span class="badge mono" style="font-size:0.75rem;">{{ ev.action }}</span></td>
+          <td style="font-size:0.84rem;">{{ ev.actor_name }}</td>
+          <td style="font-size:0.84rem;">{{ ev.details }}</td>
+          <td class="mono" style="font-size:0.78rem;color:var(--muted);">{{ ev.created_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+{% endblock %}

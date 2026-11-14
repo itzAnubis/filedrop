@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}المجلدات المشتركة — FileDrop{% else %}Shared Drives — FileDrop{% endif %}{% endblock %}
+{% block content %}
+
+{% match flash_ok %}
+{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% match flash_err %}
+{% when Some with (msg) %}<div class="alert alert-err">{{ msg }}</div>{% when None %}{% endmatch %}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:1rem;">
+    <div>
+      <h2 style="margin:0;">{% if is_rtl %}المجلدات المشتركة الآمنة{% else %}Encrypted Shared Drives{% endif %}</h2>
+      <p style="margin:0.25rem 0 0;color:var(--muted);font-size:0.88rem;">
+        {% if is_rtl %}مساحات عمل مشفرة بين الأقسام مع تحكم بالصلاحيات وسجل نشاط وإصدارات تلقائية.{% else %}Multi-department encrypted workspaces with role-based access, subfolders, and automatic file versioning.{% endif %}
+      </p>
+    </div>
+  </div>
+
+  {% if drives.is_empty() %}
+  <p style="color:var(--muted);margin:0.5rem 0;">
+    {% if is_rtl %}لا توجد مجلدات مشتركة متاحة لقسمك حالياً.{% else %}No shared drives are currently assigned to your account or department.{% endif %}
+  </p>
+  {% else %}
+  <div style="overflow-x:auto;">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}المجلد المشترك{% else %}Shared Drive{% endif %}</th>
+          <th>{% if is_rtl %}الأقسام المصرح لها{% else %}Departments{% endif %}</th>
+          <th>{% if is_rtl %}صلاحيتك{% else %}Your Role{% endif %}</th>
+          <th>{% if is_rtl %}الملفات / الحجم{% else %}Files / Size{% endif %}</th>
+          <th>{% if is_rtl %}الإصدار{% else %}Revision{% endif %}</th>
+          <th>{% if is_rtl %}الإجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in drives %}
+        <tr>
+          <td>
+            <div style="font-weight:700;">
+              📁 {{ d.name }}
+              {% if d.has_password %}<span class="badge badge-warn">🔒 PIN</span>{% endif %}
+              {% if d.preview_only %}<span class="badge">👁 Preview-Only</span>{% endif %}
+              {% if d.is_locked %}<span class="badge badge-danger">LOCKED</span>{% endif %}
+            </div>
+            {% if !d.description.is_empty() %}
+            <div style="font-size:0.82rem;color:var(--muted);">{{ d.description }}</div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.84rem;">
+            {% if d.departments_summary.is_empty() %}-{% else %}{{ d.departments_summary }}{% endif %}
+          </td>
+          <td><span class="badge">{{ d.user_role }}</span></td>
+          <td class="mono" style="font-size:0.84rem;">{{ d.file_count }} / {{ d.size_display }}</td>
+          <td class="mono" style="font-size:0.84rem;">rev #{{ d.current_revision }}</td>
+          <td>
+            <a class="btn btn-primary btn-sm" href="/drives/{{ d.id }}">
+              {% if is_rtl %}فتح المجلد{% else %}Open Drive{% endif %}
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+{% if can_create %}
+<div class="card">
+  <h3 style="margin-top:0;">{% if is_rtl %}إنشاء مجلد مشترك جديد{% else %}Create New Shared Drive{% endif %}</h3>
+  <form method="post" action="/drives" onsubmit="syncSelectedDriveDepts()">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.85rem;">
+      <div class="field">
+        <label>{% if is_rtl %}اسم المجلد المشترك{% else %}Drive Name{% endif %}</label>
+        <input type="text" name="name" required placeholder="{% if is_rtl %}مثال: عمليات-اللوجستية{% else %}e.g. Logistics-Joint-Ops{% endif %}">
+      </div>
+      <div class="field">
+        <label>{% if is_rtl %}الوصف (اختياري){% else %}Description (Optional){% endif %}</label>
+        <input type="text" name="description" placeholder="{% if is_rtl %}ملفات العمليات المشتركة{% else %}Shared operational workspace{% endif %}">
+      </div>
+      <div class="field">
+        <label>{% if is_rtl %}صلاحية الأقسام المختارة{% else %}Department Role{% endif %}</label>
+        <select name="department_role">
+          <option value="contribute">{% if is_rtl %}مساهمة (رفع وتنزيل){% else %}Contribute (Upload & Download){% endif %}</option>
+          <option value="read_only">{% if is_rtl %}قراءة فقط (تصفح وتنزيل){% else %}Read Only (View & Download){% endif %}</option>
+          <option value="editor">{% if is_rtl %}محرر (رفع، تعديل إصدارات، مجلدات){% else %}Editor (Full File Operations){% endif %}</option>
+          <option value="manager">{% if is_rtl %}مدير المجلد{% else %}Manager (Full Control){% endif %}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>{% if is_rtl %}كلمة مرور / PIN للمجلد (اختياري){% else %}Drive Password / PIN (Optional){% endif %}</label>
+        <input type="password" name="password" placeholder="{% if is_rtl %}اتركه فارغاً بدون كلمة مرور{% else %}Leave blank for no extra password{% endif %}">
+      </div>
+    </div>
+
+    <div class="field" style="margin-top:0.75rem;">
+      <label>{% if is_rtl %}الأقسام المصرح لها (اختر قسماً أو أكثر){% else %}Authorized Departments (select one or more){% endif %}</label>
+      <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.35rem;">
+        {% for dept in departments %}
+        <label style="display:inline-flex;align-items:center;gap:0.35rem;background:var(--surface-2);border:1px solid var(--border);padding:0.25rem 0.6rem;border-radius:var(--radius);font-size:0.86rem;cursor:pointer;">
+          <input type="checkbox" class="drive-dept-cb" value="{{ dept }}"> {{ dept }}
+        </label>
+        {% endfor %}
+      </div>
+      <input type="hidden" name="departments" id="drive-depts-hidden">
+    </div>
+
+    <div style="margin-top:0.75rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+      <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.88rem;cursor:pointer;">
+        <input type="checkbox" name="preview_only" value="1">
+        {% if is_rtl %}وضع المعاينة فقط للمستخدمين ذوي صلاحية القراءة (منع التنزيل المباشر){% else %}Preview-Only mode for Read-Only users (block raw download){% endif %}
+      </label>
+      <button type="submit" class="btn btn-primary">
+        {% if is_rtl %}إنشاء المجلد المشترك{% else %}Create Shared Drive{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+
+<script>
+function syncSelectedDriveDepts() {
+  const checked = Array.from(document.querySelectorAll('.drive-dept-cb:checked')).map(cb => cb.value);
+  document.getElementById('drive-depts-hidden').value = checked.join(',');
+}
+</script>
+{% endif %}
+
+{% endblock %}

@@ -130,6 +130,48 @@ pub fn sign_session_token(user_id: i64, exp_unix: i64, key: &[u8; 32]) -> String
     format!("{}.{}", payload, sig)
 }
 
+/// Signs a per-drive unlock token (`<drive_id>.<user_id>.<exp_unix>.<sig_hex>`).
+pub fn sign_drive_unlock_token(drive_id: &str, user_id: i64, exp_unix: i64, key: &[u8; 32]) -> String {
+    let payload = format!("{}.{}.{}", drive_id, user_id, exp_unix);
+    let sig = keyed_sha256(key, payload.as_bytes());
+    format!("{}.{}", payload, sig)
+}
+
+/// Verifies a signed per-drive unlock token for a specific `(drive_id, user_id)`.
+pub fn verify_drive_unlock_token(
+    token: &str,
+    expected_drive_id: &str,
+    expected_user_id: i64,
+    now_unix: i64,
+    key: &[u8; 32],
+) -> bool {
+    let mut parts = token.split('.');
+    let Some(drive_id) = parts.next() else { return false };
+    let Some(uid_str) = parts.next() else { return false };
+    let Some(exp_str) = parts.next() else { return false };
+    let Some(sig_hex) = parts.next() else { return false };
+    if parts.next().is_some() {
+        return false;
+    }
+
+    if drive_id != expected_drive_id {
+        return false;
+    }
+    let Ok(user_id) = uid_str.parse::<i64>() else {
+        return false;
+    };
+    let Ok(exp_unix) = exp_str.parse::<i64>() else {
+        return false;
+    };
+    if user_id != expected_user_id || exp_unix < now_unix {
+        return false;
+    }
+
+    let payload = format!("{}.{}.{}", drive_id, user_id, exp_unix);
+    let expected_sig = keyed_sha256(key, payload.as_bytes());
+    constant_time_eq(sig_hex.as_bytes(), expected_sig.as_bytes())
+}
+
 /// Verifies a signed session token and returns `user_id` if valid and unexpired.
 pub fn verify_session_token(token: &str, exp_now_unix: i64, key: &[u8; 32]) -> Option<i64> {
     let mut parts = token.split('.');

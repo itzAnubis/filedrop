@@ -18,6 +18,7 @@
     {% when Some with (u) %}
     <nav class="nav-links">
       <a href="/">{% if is_rtl %}لوحة التحكم{% else %}Dashboard{% endif %}</a>
+      <a href="/drives">{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}</a>
       <a href="/manual">{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}</a>
       {% if u.role == "admin" || u.role == "officer" %}
       <a href="/admin/stats">{% if is_rtl %}الإحصائيات{% else %}Command Stats{% endif %}</a>

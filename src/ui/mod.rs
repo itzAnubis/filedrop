@@ -1,8 +1,14 @@
 pub mod admin;
+pub mod drives;
 pub mod transfers;
 
 pub use admin::{
     admin_audit_page, admin_create_user, admin_stats_page, admin_toggle_user, admin_users_page,
+};
+pub use drives::{
+    create_drive_handler, drive_file_download_handler, drive_folder_page, drive_lock_handler,
+    drive_mkdir_handler, drive_root_page, drive_unlock_handler, drive_upload_handler,
+    drives_list_page,
 };
 pub use transfers::{
     dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_restore_transfer,
@@ -67,6 +73,16 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "user_create_failed" => if is_rtl { "فشل إنشاء المستخدم (قد يكون اسم المستخدم مكرراً)." } else { "Failed to create user (duplicate username?)." },
         "pw_hash_failed" => if is_rtl { "فشل تشفير كلمة المرور." } else { "Password hashing failed." },
         "self_disable" => if is_rtl { "لا يمكنك تعطيل حسابك الحالي." } else { "Cannot deactivate your own account." },
+        "drive_created" => if is_rtl { "تم إنشاء المجلد المشترك بنجاح." } else { "Shared drive created successfully." },
+        "drive_uploaded" => if is_rtl { "تم تشفير الملفات ورفعها إلى المجلد المشترك." } else { "Files encrypted and uploaded to shared drive." },
+        "folder_created" => if is_rtl { "تم إنشاء المجلد الفرعي بنجاح." } else { "Subfolder created successfully." },
+        "forbidden" => if is_rtl { "ليس لديك صلاحية تنفيذ هذا الإجراء." } else { "You do not have permission for this action." },
+        "empty_drive_name" => if is_rtl { "اسم المجلد المشترك مطلوب." } else { "Shared drive name is required." },
+        "drive_not_found" => if is_rtl { "المجلد المشترك غير موجود." } else { "Shared drive not found." },
+        "drive_locked" => if is_rtl { "تم قفل المجلد بسبب محاولات كلمة مرور خاطئة متكررة." } else { "Drive locked due to repeated invalid password attempts." },
+        "invalid_drive_pw" => if is_rtl { "كلمة مرور المجلد غير صحيحة." } else { "Invalid drive password." },
+        "mkdir_failed" => if is_rtl { "تعذر إنشاء المجلد الفرعي." } else { "Failed to create subfolder." },
+        "preview_only_drive" => if is_rtl { "هذا المجلد مضبوط على وضع المعاينة فقط للمستخدمين ذوي صلاحية القراءة." } else { "This drive is set to Preview-Only for read-only users." },
         _ => return Some(raw),
     };
     Some(msg.to_string())

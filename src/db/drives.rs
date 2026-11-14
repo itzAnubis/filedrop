@@ -1,0 +1,958 @@
+use crate::db::UserRecord;
+use rusqlite::{params, Connection, OptionalExtension, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DriveRole {
+    ReadOnly = 1,
+    Contribute = 2,
+    Editor = 3,
+    Manager = 4,
+}
+
+impl DriveRole {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "read_only" => Some(Self::ReadOnly),
+            "contribute" => Some(Self::Contribute),
+            "editor" => Some(Self::Editor),
+            "manager" => Some(Self::Manager),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::Contribute => "contribute",
+            Self::Editor => "editor",
+            Self::Manager => "manager",
+        }
+    }
+
+    pub fn can_upload(&self) -> bool {
+        *self >= Self::Contribute
+    }
+
+    pub fn can_mkdir(&self) -> bool {
+        *self >= Self::Contribute
+    }
+
+    pub fn can_edit(&self) -> bool {
+        *self >= Self::Editor
+    }
+
+    pub fn can_manage(&self) -> bool {
+        *self >= Self::Manager
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SharedDriveRecord {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub created_by: i64,
+    pub password_hash: Option<String>,
+    pub preview_only: bool,
+    pub quota_bytes: Option<i64>,
+    pub current_revision: i64,
+    pub failed_unlock_attempts: i64,
+    pub is_locked: bool,
+    pub is_archived: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SharedDriveSummary {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub has_password: bool,
+    pub preview_only: bool,
+    pub current_revision: i64,
+    pub is_locked: bool,
+    pub file_count: i64,
+    pub total_bytes: i64,
+    pub departments_summary: String,
+    pub user_role: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveBreadcrumb {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveFolderRecord {
+    pub id: String,
+    pub drive_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub created_by_name: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveFileRecord {
+    pub id: String,
+    pub drive_id: String,
+    pub folder_id: Option<String>,
+    pub name: String,
+    pub current_version: i64,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub download_count: i64,
+    pub preview_count: i64,
+    pub uploaded_by_name: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveFileBlobInfo {
+    pub file_id: String,
+    pub drive_id: String,
+    pub name: String,
+    pub version_num: i64,
+    pub mime_type: String,
+    pub stored_blob_name: String,
+    pub nonce_hex: String,
+    pub sha256_hash: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveEventRecord {
+    pub id: i64,
+    pub revision_num: i64,
+    pub action: String,
+    pub actor_name: String,
+    pub details: String,
+    pub created_at: String,
+}
+
+pub fn init_drive_schema(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS shared_drives (
+            id                     TEXT PRIMARY KEY,
+            name                   TEXT NOT NULL,
+            description            TEXT NOT NULL DEFAULT '',
+            created_by             INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            password_hash          TEXT,
+            preview_only           INTEGER NOT NULL DEFAULT 0 CHECK (preview_only IN (0, 1)),
+            quota_bytes            INTEGER CHECK (quota_bytes IS NULL OR quota_bytes > 0),
+            current_revision       INTEGER NOT NULL DEFAULT 1 CHECK (current_revision >= 1),
+            failed_unlock_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_unlock_attempts >= 0),
+            is_locked              INTEGER NOT NULL DEFAULT 0 CHECK (is_locked IN (0, 1)),
+            is_archived            INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+            created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS shared_drive_access (
+            drive_id      TEXT NOT NULL REFERENCES shared_drives(id) ON DELETE RESTRICT,
+            subject_type  TEXT NOT NULL CHECK (subject_type IN ('department', 'user')),
+            subject_id    TEXT NOT NULL,
+            role          TEXT NOT NULL CHECK (role IN ('read_only', 'contribute', 'editor', 'manager')),
+            PRIMARY KEY (drive_id, subject_type, subject_id)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS drive_folders (
+            id          TEXT PRIMARY KEY,
+            drive_id    TEXT NOT NULL REFERENCES shared_drives(id) ON DELETE RESTRICT,
+            parent_id   TEXT REFERENCES drive_folders(id) ON DELETE RESTRICT,
+            name        TEXT NOT NULL,
+            created_by  INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            deleted_at  TEXT,
+            deleted_by  INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+            created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS drive_files (
+            id              TEXT PRIMARY KEY,
+            drive_id        TEXT NOT NULL REFERENCES shared_drives(id) ON DELETE RESTRICT,
+            folder_id       TEXT REFERENCES drive_folders(id) ON DELETE RESTRICT,
+            name            TEXT NOT NULL,
+            current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version >= 1),
+            created_by      INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            deleted_at      TEXT,
+            deleted_by      INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+            created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS drive_file_versions (
+            id               TEXT PRIMARY KEY,
+            file_id          TEXT NOT NULL REFERENCES drive_files(id) ON DELETE RESTRICT,
+            version_num      INTEGER NOT NULL CHECK (version_num >= 1),
+            uploaded_by      INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            mime_type        TEXT NOT NULL,
+            file_size_bytes  INTEGER NOT NULL CHECK (file_size_bytes > 0),
+            stored_blob_name TEXT NOT NULL UNIQUE,
+            sha256_hash      TEXT NOT NULL,
+            nonce_hex        TEXT NOT NULL,
+            download_count   INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
+            preview_count    INTEGER NOT NULL DEFAULT 0 CHECK (preview_count >= 0),
+            created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            UNIQUE (file_id, version_num)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS drive_events (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            drive_id      TEXT NOT NULL REFERENCES shared_drives(id) ON DELETE RESTRICT,
+            revision_num  INTEGER NOT NULL,
+            file_id       TEXT,
+            folder_id     TEXT,
+            version_num   INTEGER,
+            actor_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            action        TEXT NOT NULL CHECK (action IN (
+                'DRIVE_CREATED', 'MKDIR', 'UPLOAD', 'NEW_VERSION',
+                'PREVIEW', 'DOWNLOAD', 'RENAME', 'MOVE',
+                'DELETE', 'RESTORE', 'SNAPSHOT', 'ROLLBACK',
+                'UNLOCK_OK', 'UNLOCK_FAIL'
+            )),
+            details       TEXT NOT NULL DEFAULT '',
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS drive_snapshots (
+            id            TEXT PRIMARY KEY,
+            drive_id      TEXT NOT NULL REFERENCES shared_drives(id) ON DELETE RESTRICT,
+            revision_num  INTEGER NOT NULL,
+            label         TEXT NOT NULL,
+            created_by    INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+            manifest_json TEXT NOT NULL,
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT;
+
+        CREATE TRIGGER IF NOT EXISTS trg_shared_drives_no_delete
+        BEFORE DELETE ON shared_drives
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Shared drives cannot be hard-deleted');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_drive_folders_no_delete
+        BEFORE DELETE ON drive_folders
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Drive folders cannot be hard-deleted');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_drive_files_no_delete
+        BEFORE DELETE ON drive_files
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Drive files cannot be hard-deleted');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_drive_events_no_update
+        BEFORE UPDATE ON drive_events
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Drive events are append-only');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_drive_events_no_delete
+        BEFORE DELETE ON drive_events
+        BEGIN
+            SELECT RAISE(ABORT, 'SECURITY VIOLATION: Drive events are append-only');
+        END;
+
+        CREATE INDEX IF NOT EXISTS idx_drive_folders_parent ON drive_folders(drive_id, parent_id, deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_drive_files_folder ON drive_files(drive_id, folder_id, deleted_at);
+        CREATE INDEX IF NOT EXISTS idx_drive_events_drive ON drive_events(drive_id, id DESC);
+        ",
+    )
+}
+
+fn next_drive_revision(conn: &Connection, drive_id: &str) -> Result<i64> {
+    conn.execute(
+        "UPDATE shared_drives SET current_revision = current_revision + 1 WHERE id = ?1",
+        params![drive_id],
+    )?;
+    conn.query_row(
+        "SELECT current_revision FROM shared_drives WHERE id = ?1",
+        params![drive_id],
+        |row| row.get(0),
+    )
+}
+
+fn log_drive_event(
+    conn: &Connection,
+    drive_id: &str,
+    revision_num: i64,
+    file_id: Option<&str>,
+    folder_id: Option<&str>,
+    version_num: Option<i64>,
+    actor_user_id: i64,
+    action: &str,
+    details: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO drive_events (drive_id, revision_num, file_id, folder_id, version_num, actor_user_id, action, details)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            drive_id,
+            revision_num,
+            file_id,
+            folder_id,
+            version_num,
+            actor_user_id,
+            action,
+            details
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn create_shared_drive(
+    conn: &Connection,
+    drive_id: &str,
+    name: &str,
+    description: &str,
+    created_by: i64,
+    password_hash: Option<&str>,
+    preview_only: bool,
+    department_roles: &[(String, DriveRole)],
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO shared_drives (id, name, description, created_by, password_hash, preview_only)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            drive_id,
+            name.trim(),
+            description.trim(),
+            created_by,
+            password_hash,
+            if preview_only { 1 } else { 0 },
+        ],
+    )?;
+
+    for (dept, role) in department_roles {
+        let trimmed = dept.trim();
+        if !trimmed.is_empty() {
+            conn.execute(
+                "INSERT OR REPLACE INTO shared_drive_access (drive_id, subject_type, subject_id, role)
+                 VALUES (?1, 'department', ?2, ?3)",
+                params![drive_id, trimmed, role.as_str()],
+            )?;
+        }
+    }
+
+    // Ensure creator always has manager access
+    conn.execute(
+        "INSERT OR REPLACE INTO shared_drive_access (drive_id, subject_type, subject_id, role)
+         VALUES (?1, 'user', ?2, 'manager')",
+        params![drive_id, created_by.to_string()],
+    )?;
+
+    log_drive_event(
+        conn,
+        drive_id,
+        1,
+        None,
+        None,
+        None,
+        created_by,
+        "DRIVE_CREATED",
+        &format!("Created shared drive '{}'", name.trim()),
+    )?;
+
+    Ok(())
+}
+
+pub fn resolve_user_drive_role(
+    conn: &Connection,
+    drive_id: &str,
+    user: &UserRecord,
+) -> Result<Option<DriveRole>> {
+    if user.role == "admin" {
+        return Ok(Some(DriveRole::Manager));
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT role FROM shared_drive_access
+         WHERE drive_id = ?1
+           AND (
+             (subject_type = 'user' AND subject_id = ?2)
+             OR (subject_type = 'department' AND LOWER(subject_id) = LOWER(?3))
+           )",
+    )?;
+
+    let rows = stmt.query_map(params![drive_id, user.id.to_string(), user.department], |row| {
+        row.get::<_, String>(0)
+    })?;
+
+    let mut best: Option<DriveRole> = None;
+    for r in rows.flatten() {
+        if let Some(parsed) = DriveRole::from_str(&r) {
+            best = Some(match best {
+                Some(prev) if prev >= parsed => prev,
+                _ => parsed,
+            });
+        }
+    }
+    Ok(best)
+}
+
+pub fn get_drive_by_id(conn: &Connection, drive_id: &str) -> Result<Option<SharedDriveRecord>> {
+    conn.query_row(
+        "SELECT id, name, description, created_by, password_hash, preview_only,
+                quota_bytes, current_revision, failed_unlock_attempts, is_locked, is_archived, created_at
+         FROM shared_drives
+         WHERE id = ?1",
+        params![drive_id],
+        |row| {
+            Ok(SharedDriveRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                description: row.get(2)?,
+                created_by: row.get(3)?,
+                password_hash: row.get(4)?,
+                preview_only: row.get::<_, i64>(5)? != 0,
+                quota_bytes: row.get(6)?,
+                current_revision: row.get(7)?,
+                failed_unlock_attempts: row.get(8)?,
+                is_locked: row.get::<_, i64>(9)? != 0,
+                is_archived: row.get::<_, i64>(10)? != 0,
+                created_at: row.get(11)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn list_accessible_drives(conn: &Connection, user: &UserRecord) -> Result<Vec<SharedDriveSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT d.id, d.name, d.description, d.password_hash IS NOT NULL,
+                d.preview_only, d.current_revision, d.is_locked, d.created_at,
+                COALESCE((
+                    SELECT COUNT(*) FROM drive_files f
+                    WHERE f.drive_id = d.id AND f.deleted_at IS NULL
+                ), 0) AS file_count,
+                COALESCE((
+                    SELECT SUM(v.file_size_bytes)
+                    FROM drive_files f
+                    JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
+                    WHERE f.drive_id = d.id AND f.deleted_at IS NULL
+                ), 0) AS total_bytes,
+                COALESCE((
+                    SELECT GROUP_CONCAT(subject_id || ' (' || role || ')', ', ')
+                    FROM shared_drive_access a
+                    WHERE a.drive_id = d.id AND a.subject_type = 'department'
+                ), '') AS depts_summary
+         FROM shared_drives d
+         WHERE d.is_archived = 0
+         ORDER BY d.created_at DESC",
+    )?;
+
+    let candidates = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)? != 0,
+            row.get::<_, i64>(4)? != 0,
+            row.get::<_, i64>(5)?,
+            row.get::<_, i64>(6)? != 0,
+            row.get::<_, String>(7)?,
+            row.get::<_, i64>(8)?,
+            row.get::<_, i64>(9)?,
+            row.get::<_, String>(10)?,
+        ))
+    })?;
+
+    let mut out = Vec::new();
+    for item in candidates {
+        let (
+            id,
+            name,
+            description,
+            has_password,
+            preview_only,
+            current_revision,
+            is_locked,
+            created_at,
+            file_count,
+            total_bytes,
+            departments_summary,
+        ) = item?;
+
+        if let Some(role) = resolve_user_drive_role(conn, &id, user)? {
+            out.push(SharedDriveSummary {
+                id,
+                name,
+                description,
+                has_password,
+                preview_only,
+                current_revision,
+                is_locked,
+                file_count,
+                total_bytes,
+                departments_summary,
+                user_role: role.as_str().to_string(),
+                created_at,
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub fn record_drive_unlock_attempt(
+    conn: &Connection,
+    drive_id: &str,
+    user_id: i64,
+    success: bool,
+) -> Result<()> {
+    let rev: i64 = conn.query_row(
+        "SELECT current_revision FROM shared_drives WHERE id = ?1",
+        params![drive_id],
+        |row| row.get(0),
+    )?;
+
+    if success {
+        conn.execute(
+            "UPDATE shared_drives SET failed_unlock_attempts = 0 WHERE id = ?1",
+            params![drive_id],
+        )?;
+        log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            None,
+            None,
+            None,
+            user_id,
+            "UNLOCK_OK",
+            "Drive unlocked with password",
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE shared_drives
+             SET failed_unlock_attempts = failed_unlock_attempts + 1,
+                 is_locked = CASE WHEN failed_unlock_attempts + 1 >= 5 THEN 1 ELSE is_locked END
+             WHERE id = ?1",
+            params![drive_id],
+        )?;
+        log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            None,
+            None,
+            None,
+            user_id,
+            "UNLOCK_FAIL",
+            "Invalid drive password attempt",
+        )?;
+    }
+    Ok(())
+}
+
+pub fn create_subfolder(
+    conn: &Connection,
+    drive_id: &str,
+    folder_id: &str,
+    parent_id: Option<&str>,
+    name: &str,
+    actor_user_id: i64,
+) -> Result<()> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err(rusqlite::Error::InvalidParameterName("empty folder name".into()));
+    }
+
+    if let Some(pid) = parent_id {
+        let valid_parent: Option<String> = conn
+            .query_row(
+                "SELECT id FROM drive_folders WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NULL",
+                params![pid, drive_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if valid_parent.is_none() {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+    }
+
+    conn.execute(
+        "INSERT INTO drive_folders (id, drive_id, parent_id, name, created_by)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![folder_id, drive_id, parent_id, clean_name, actor_user_id],
+    )?;
+
+    let rev = next_drive_revision(conn, drive_id)?;
+    log_drive_event(
+        conn,
+        drive_id,
+        rev,
+        None,
+        Some(folder_id),
+        None,
+        actor_user_id,
+        "MKDIR",
+        &format!("Created folder '{}'", clean_name),
+    )?;
+    Ok(())
+}
+
+pub fn list_folder_contents(
+    conn: &Connection,
+    drive_id: &str,
+    folder_id: Option<&str>,
+) -> Result<(Vec<DriveBreadcrumb>, Vec<DriveFolderRecord>, Vec<DriveFileRecord>)> {
+    // 1. Build breadcrumbs from folder_id up to root
+    let mut breadcrumbs = Vec::new();
+    let mut cursor = folder_id.map(str::to_string);
+    let mut guard = 0usize;
+    while let Some(fid) = cursor {
+        if guard > 32 {
+            break;
+        }
+        guard += 1;
+        let row: Option<(String, Option<String>)> = conn
+            .query_row(
+                "SELECT name, parent_id FROM drive_folders WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NULL",
+                params![fid, drive_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((fname, parent)) = row {
+            breadcrumbs.push(DriveBreadcrumb { id: fid, name: fname });
+            cursor = parent;
+        } else {
+            break;
+        }
+    }
+    breadcrumbs.reverse();
+
+    // 2. List active subfolders in current folder
+    let mut folders = Vec::new();
+    let mut fstmt = conn.prepare(
+        "SELECT f.id, f.drive_id, f.parent_id, f.name, u.full_name, f.created_at
+         FROM drive_folders f
+         JOIN users u ON u.id = f.created_by
+         WHERE f.drive_id = ?1
+           AND f.deleted_at IS NULL
+           AND ((?2 IS NULL AND f.parent_id IS NULL) OR f.parent_id = ?2)
+         ORDER BY f.name COLLATE NOCASE ASC",
+    )?;
+    let frows = fstmt.query_map(params![drive_id, folder_id], |row| {
+        Ok(DriveFolderRecord {
+            id: row.get(0)?,
+            drive_id: row.get(1)?,
+            parent_id: row.get(2)?,
+            name: row.get(3)?,
+            created_by_name: row.get(4)?,
+            created_at: row.get(5)?,
+        })
+    })?;
+    for f in frows {
+        folders.push(f?);
+    }
+
+    // 3. List active files in current folder
+    let mut files = Vec::new();
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.drive_id, f.folder_id, f.name, f.current_version,
+                v.mime_type, v.file_size_bytes, v.download_count, v.preview_count,
+                u.full_name, f.updated_at
+         FROM drive_files f
+         JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
+         JOIN users u ON u.id = v.uploaded_by
+         WHERE f.drive_id = ?1
+           AND f.deleted_at IS NULL
+           AND ((?2 IS NULL AND f.folder_id IS NULL) OR f.folder_id = ?2)
+         ORDER BY f.name COLLATE NOCASE ASC",
+    )?;
+    let rows = stmt.query_map(params![drive_id, folder_id], |row| {
+        Ok(DriveFileRecord {
+            id: row.get(0)?,
+            drive_id: row.get(1)?,
+            folder_id: row.get(2)?,
+            name: row.get(3)?,
+            current_version: row.get(4)?,
+            mime_type: row.get(5)?,
+            file_size_bytes: row.get(6)?,
+            download_count: row.get(7)?,
+            preview_count: row.get(8)?,
+            uploaded_by_name: row.get(9)?,
+            updated_at: row.get(10)?,
+        })
+    })?;
+    for r in rows {
+        files.push(r?);
+    }
+
+    Ok((breadcrumbs, folders, files))
+}
+
+pub fn upload_drive_file(
+    conn: &Connection,
+    drive_id: &str,
+    folder_id: Option<&str>,
+    new_file_id: &str,
+    new_version_id: &str,
+    filename: &str,
+    mime_type: &str,
+    file_size_bytes: i64,
+    stored_blob_name: &str,
+    sha256_hash: &str,
+    nonce_hex: &str,
+    actor_user_id: i64,
+) -> Result<(String, i64)> {
+    // Check if an active file with the same name already exists in this folder
+    let existing: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT id, current_version FROM drive_files
+             WHERE drive_id = ?1
+               AND deleted_at IS NULL
+               AND ((?2 IS NULL AND folder_id IS NULL) OR folder_id = ?2)
+               AND LOWER(name) = LOWER(?3)",
+            params![drive_id, folder_id, filename],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+
+    let (file_id, version_num, action) = if let Some((eid, cur_ver)) = existing {
+        let next_ver = cur_ver + 1;
+        conn.execute(
+            "UPDATE drive_files
+             SET current_version = ?1, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             WHERE id = ?2",
+            params![next_ver, eid],
+        )?;
+        (eid, next_ver, "NEW_VERSION")
+    } else {
+        conn.execute(
+            "INSERT INTO drive_files (id, drive_id, folder_id, name, current_version, created_by)
+             VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+            params![new_file_id, drive_id, folder_id, filename, actor_user_id],
+        )?;
+        (new_file_id.to_string(), 1, "UPLOAD")
+    };
+
+    conn.execute(
+        "INSERT INTO drive_file_versions (
+            id, file_id, version_num, uploaded_by, mime_type, file_size_bytes,
+            stored_blob_name, sha256_hash, nonce_hex
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            new_version_id,
+            file_id,
+            version_num,
+            actor_user_id,
+            mime_type,
+            file_size_bytes,
+            stored_blob_name,
+            sha256_hash,
+            nonce_hex,
+        ],
+    )?;
+
+    let rev = next_drive_revision(conn, drive_id)?;
+    log_drive_event(
+        conn,
+        drive_id,
+        rev,
+        Some(&file_id),
+        folder_id,
+        Some(version_num),
+        actor_user_id,
+        action,
+        &format!("{} (v{})", filename, version_num),
+    )?;
+
+    Ok((file_id, version_num))
+}
+
+pub fn get_drive_file_for_download(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+) -> Result<Option<DriveFileBlobInfo>> {
+    conn.query_row(
+        "SELECT f.id, f.drive_id, f.name, f.current_version, v.mime_type,
+                v.stored_blob_name, v.nonce_hex, v.sha256_hash
+         FROM drive_files f
+         JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
+         WHERE f.id = ?1 AND f.drive_id = ?2 AND f.deleted_at IS NULL",
+        params![file_id, drive_id],
+        |row| {
+            Ok(DriveFileBlobInfo {
+                file_id: row.get(0)?,
+                drive_id: row.get(1)?,
+                name: row.get(2)?,
+                version_num: row.get(3)?,
+                mime_type: row.get(4)?,
+                stored_blob_name: row.get(5)?,
+                nonce_hex: row.get(6)?,
+                sha256_hash: row.get(7)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn record_drive_file_download(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    version_num: i64,
+    filename: &str,
+    actor_user_id: i64,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE drive_file_versions SET download_count = download_count + 1
+         WHERE file_id = ?1 AND version_num = ?2",
+        params![file_id, version_num],
+    )?;
+    let rev: i64 = conn.query_row(
+        "SELECT current_revision FROM shared_drives WHERE id = ?1",
+        params![drive_id],
+        |row| row.get(0),
+    )?;
+    log_drive_event(
+        conn,
+        drive_id,
+        rev,
+        Some(file_id),
+        None,
+        Some(version_num),
+        actor_user_id,
+        "DOWNLOAD",
+        &format!("Downloaded {} (v{})", filename, version_num),
+    )?;
+    Ok(())
+}
+
+pub fn list_drive_events(
+    conn: &Connection,
+    drive_id: &str,
+    limit: i64,
+) -> Result<Vec<DriveEventRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.id, e.revision_num, e.action, u.full_name, e.details, e.created_at
+         FROM drive_events e
+         JOIN users u ON u.id = e.actor_user_id
+         WHERE e.drive_id = ?1
+         ORDER BY e.id DESC
+         LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![drive_id, limit], |row| {
+        Ok(DriveEventRecord {
+            id: row.get(0)?,
+            revision_num: row.get(1)?,
+            action: row.get(2)?,
+            actor_name: row.get(3)?,
+            details: row.get(4)?,
+            created_at: row.get(5)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::{create_user, get_user_by_username, open_db};
+
+    #[test]
+    fn test_drive_roles_subfolders_and_versioning() {
+        let conn = open_db(":memory:").unwrap();
+        create_user(&conn, "officer1", "Officer One", "IT_Systems", "officer", None, "h").unwrap();
+        create_user(&conn, "log1", "Logistics User", "Logistics", "user", None, "h").unwrap();
+        create_user(&conn, "fin1", "Finance User", "Finance", "user", None, "h").unwrap();
+
+        let officer = get_user_by_username(&conn, "officer1").unwrap().unwrap();
+        let log_user = get_user_by_username(&conn, "log1").unwrap().unwrap();
+        let fin_user = get_user_by_username(&conn, "fin1").unwrap().unwrap();
+
+        create_shared_drive(
+            &conn,
+            "drv1001",
+            "Joint Ops",
+            "Shared workspace",
+            officer.id,
+            None,
+            false,
+            &[
+                ("IT_Systems".to_string(), DriveRole::Editor),
+                ("Logistics".to_string(), DriveRole::ReadOnly),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(resolve_user_drive_role(&conn, "drv1001", &officer).unwrap(), Some(DriveRole::Manager));
+        assert_eq!(resolve_user_drive_role(&conn, "drv1001", &log_user).unwrap(), Some(DriveRole::ReadOnly));
+        assert_eq!(resolve_user_drive_role(&conn, "drv1001", &fin_user).unwrap(), None);
+
+        create_subfolder(&conn, "drv1001", "fld1", None, "2026", officer.id).unwrap();
+        create_subfolder(&conn, "drv1001", "fld2", Some("fld1"), "Manifests", officer.id).unwrap();
+
+        let (f_id1, v1) = upload_drive_file(
+            &conn,
+            "drv1001",
+            Some("fld2"),
+            "fil1",
+            "ver1",
+            "report.pdf",
+            "application/pdf",
+            1024,
+            "blob_1",
+            "sha1",
+            "nonce1",
+            officer.id,
+        )
+        .unwrap();
+        assert_eq!(v1, 1);
+
+        // Uploading same filename in same folder auto-creates v2
+        let (f_id2, v2) = upload_drive_file(
+            &conn,
+            "drv1001",
+            Some("fld2"),
+            "fil2",
+            "ver2",
+            "report.pdf",
+            "application/pdf",
+            2048,
+            "blob_2",
+            "sha2",
+            "nonce2",
+            officer.id,
+        )
+        .unwrap();
+        assert_eq!(f_id1, f_id2);
+        assert_eq!(v2, 2);
+
+        let (breadcrumbs, folders, files) = list_folder_contents(&conn, "drv1001", Some("fld2")).unwrap();
+        assert_eq!(breadcrumbs.len(), 2);
+        assert_eq!(breadcrumbs[0].name, "2026");
+        assert_eq!(breadcrumbs[1].name, "Manifests");
+        assert!(folders.is_empty());
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].current_version, 2);
+        assert_eq!(files[0].file_size_bytes, 2048);
+
+        let events = list_drive_events(&conn, "drv1001", 10).unwrap();
+        assert_eq!(events[0].action, "NEW_VERSION");
+    }
+
+    #[test]
+    fn test_drive_unlock_lockout() {
+        let conn = open_db(":memory:").unwrap();
+        create_user(&conn, "admin1", "Admin", "IT", "admin", None, "h").unwrap();
+        let admin = get_user_by_username(&conn, "admin1").unwrap().unwrap();
+
+        create_shared_drive(&conn, "drvlock", "Locked Drive", "", admin.id, Some("hash"), false, &[]).unwrap();
+        for _ in 0..4 {
+            record_drive_unlock_attempt(&conn, "drvlock", admin.id, false).unwrap();
+        }
+        assert!(!get_drive_by_id(&conn, "drvlock").unwrap().unwrap().is_locked);
+
+        record_drive_unlock_attempt(&conn, "drvlock", admin.id, false).unwrap();
+        assert!(get_drive_by_id(&conn, "drvlock").unwrap().unwrap().is_locked);
+    }
+}

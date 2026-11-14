@@ -38,6 +38,15 @@ fn build_router(state: AppState) -> Router {
         .route("/d/{id}/restore", post(ui::ui_restore_transfer))
         .route("/d/{id}/revoke", post(ui::ui_revoke_transfer))
         .route("/d/{id}/delete", post(ui::ui_soft_delete_transfer))
+        // Shared Drives (v2)
+        .route("/drives", get(ui::drives_list_page).post(ui::create_drive_handler))
+        .route("/drives/{id}", get(ui::drive_root_page))
+        .route("/drives/{id}/folder/{fid}", get(ui::drive_folder_page))
+        .route("/drives/{id}/unlock", post(ui::drive_unlock_handler))
+        .route("/drives/{id}/lock", post(ui::drive_lock_handler))
+        .route("/drives/{id}/mkdir", post(ui::drive_mkdir_handler))
+        .route("/drives/{id}/upload", post(ui::drive_upload_handler))
+        .route("/drives/{id}/files/{file_id}/download", get(ui::drive_file_download_handler))
         .route("/admin/audit", get(ui::admin_audit_page))
         .route("/admin/stats", get(ui::admin_stats_page))
         .route("/admin/users", get(ui::admin_users_page).post(ui::admin_create_user))
@@ -335,6 +344,112 @@ mod tests {
                 .unwrap();
             assert_eq!(app.clone().oneshot(dl_req).await.unwrap().status(), StatusCode::OK);
         }
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_shared_drive_end_to_end() {
+        let (app, temp_dir) = setup_test_app();
+
+        // 1. Officer (id=1, IT_Systems) creates a password-protected drive shared with Logistics
+        let create_req = Request::builder()
+            .method("POST")
+            .uri("/drives")
+            .header("X-User-Id", "1")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+            .body(Body::from(
+                "name=Ops+Vault&description=Joint&departments=Logistics&department_role=contribute&password=drv99",
+            ))
+            .unwrap();
+        let create_resp = app.clone().oneshot(create_req).await.unwrap();
+        assert_eq!(create_resp.status(), StatusCode::SEE_OTHER);
+        let loc = create_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().to_string();
+        let drive_id = loc.trim_start_matches("/drives/").split('?').next().unwrap().to_string();
+
+        // 2. Intruder (id=3, Finance) is denied access to the drive
+        let denied_req = Request::builder()
+            .method("GET")
+            .uri(format!("/drives/{}", drive_id))
+            .header("X-User-Id", "3")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5002))))
+            .body(Body::empty())
+            .unwrap();
+        let denied_resp = app.clone().oneshot(denied_req).await.unwrap();
+        assert_eq!(denied_resp.status(), StatusCode::SEE_OTHER);
+        assert!(denied_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("forbidden"));
+
+        // 3. Youssef (id=2, Logistics) unlocks the drive with password
+        let unlock_req = Request::builder()
+            .method("POST")
+            .uri(format!("/drives/{}/unlock", drive_id))
+            .header("X-User-Id", "2")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5003))))
+            .body(Body::from("password=drv99"))
+            .unwrap();
+        let unlock_resp = app.clone().oneshot(unlock_req).await.unwrap();
+        assert_eq!(unlock_resp.status(), StatusCode::SEE_OTHER);
+        let drive_cookie = unlock_resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        // 4. Youssef creates a subfolder
+        let mkdir_req = Request::builder()
+            .method("POST")
+            .uri(format!("/drives/{}/mkdir", drive_id))
+            .header("X-User-Id", "2")
+            .header(header::COOKIE, &drive_cookie)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5003))))
+            .body(Body::from("name=Manifests&parent_id="))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(mkdir_req).await.unwrap().status(), StatusCode::SEE_OTHER);
+
+        // 5. Youssef uploads a file into the drive root
+        let boundary = "----DRIVEBOUNDARY123";
+        let body_str = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"brief.txt\"\r\nContent-Type: text/plain\r\n\r\nTop Secret Logistics Brief\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let upload_req = Request::builder()
+            .method("POST")
+            .uri(format!("/drives/{}/upload", drive_id))
+            .header("X-User-Id", "2")
+            .header(header::COOKIE, &drive_cookie)
+            .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5003))))
+            .body(Body::from(body_str))
+            .unwrap();
+        let upload_resp = app.clone().oneshot(upload_req).await.unwrap();
+        assert_eq!(upload_resp.status(), StatusCode::SEE_OTHER);
+
+        // 6. Youssef views the drive root and sees both Manifests folder and brief.txt
+        let view_req = Request::builder()
+            .method("GET")
+            .uri(format!("/drives/{}", drive_id))
+            .header("X-User-Id", "2")
+            .header(header::COOKIE, &drive_cookie)
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5003))))
+            .body(Body::empty())
+            .unwrap();
+        let view_resp = app.clone().oneshot(view_req).await.unwrap();
+        assert_eq!(view_resp.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(view_resp.into_body(), usize::MAX).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("Manifests"));
+        assert!(html.contains("brief.txt"));
 
         let _ = fs::remove_dir_all(temp_dir);
     }
