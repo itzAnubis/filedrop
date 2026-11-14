@@ -45,7 +45,9 @@
     <li>يتم فحص نوع الملف الحقيقي (Magic Bytes) وحظر الملفات التنفيذية (<span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span>) حتى لو تم تغيير امتدادها.</li>
     <li>تُحفظ الملفات مشفرة بتقنية <strong>AES-256-GCM</strong>.</li>
     <li>عند التنزيل، إدخال رمز PIN خاطئ <strong>5 مرات</strong> يؤدي إلى قفل الملف تلقائياً.</li>
-    <li>يمكنك الضغط على <strong>إلغاء</strong> في قسم الملفات المرسلة لإيقاف صلاحية أي ملف فوراً.</li>
+    <li><strong>أرشفة:</strong> إيقاف مؤقت للملف لإخفائه عن المستلمين مع إمكانية استعادته لاحقاً.</li>
+    <li><strong>استعادة (للملفات المؤرشفة):</strong> إعادة تفعيل الملف؛ وإذا كانت صلاحيته انتهت يمددها <strong>+24 ساعة</strong>، وإذا استُنفد عدد التنزيلات يمنح <strong>+1 تنزيل إضافي</strong>.</li>
+    <li><strong>إلغاء:</strong> إيقاف نهائي لا يمكن التراجع عنه.</li>
   </ul>
   {% else %}
   <h3>User Roles &amp; Permissions</h3>
@@ -68,7 +70,9 @@
     <li>Magic-byte inspection blocks dangerous executables (<span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span>) even if renamed.</li>
     <li>Files are encrypted at rest with <strong>AES-256-GCM</strong>.</li>
     <li><strong>5 failed PIN attempts</strong> automatically lock the transfer.</li>
-    <li>Click <strong>Revoke</strong> under Sent Drops to immediately disable recipient access.</li>
+    <li><strong>Archive:</strong> Temporarily hides an active file from recipients (reversible).</li>
+    <li><strong>Restore (for Archived files):</strong> Reactivates the file—extends expiry by <strong>+24h</strong> if expired and grants <strong>+1 download</strong> if the limit was reached.</li>
+    <li><strong>Revoke:</strong> Permanently disables recipient access (cannot be undone).</li>
   </ul>
   {% endif %}
 

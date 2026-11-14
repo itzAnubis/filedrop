@@ -175,12 +175,14 @@
                   </button>
                   {% if item.status == "ACTIVE" %}
                   <button class="btn btn-secondary btn-sm"
+                          title="{% if is_rtl %}إخفاء الملف مؤقتاً عن المستلمين مع إمكانية استعادته لاحقاً{% else %}Temporarily hide from recipients (can be restored later){% endif %}"
                           hx-post="/d/{{ item.id }}/archive"
                           hx-target="#sent-row-{{ item.id }}"
                           hx-swap="outerHTML">
                     {% if is_rtl %}أرشفة{% else %}Archive{% endif %}
                   </button>
                   <button class="btn btn-danger btn-sm"
+                          title="{% if is_rtl %}إلغاء نهائي لا يمكن التراجع عنه{% else %}Permanently revoke access (cannot be undone){% endif %}"
                           hx-post="/d/{{ item.id }}/revoke"
                           hx-target="#sent-row-{{ item.id }}"
                           hx-swap="outerHTML">
@@ -188,6 +190,7 @@
                   </button>
                   {% else if item.status == "ARCHIVED" %}
                   <button class="btn btn-success btn-sm"
+                          title="{% if is_rtl %}إعادة تفعيل الملف: يمدد الصلاحية +24 ساعة إذا انتهت، ويمنح تنزيلاً إضافياً (+1) إذا استُنفد الحد{% else %}Restore to ACTIVE: extends expiry +24h if expired and grants +1 download if limit was reached{% endif %}"
                           hx-post="/d/{{ item.id }}/restore"
                           hx-target="#sent-row-{{ item.id }}"
                           hx-swap="outerHTML">
