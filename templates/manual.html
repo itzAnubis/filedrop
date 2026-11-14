@@ -5,93 +5,116 @@
 <div class="card">
   <h2>{% if is_rtl %}دليل استخدام نظام FileDrop الآمن{% else %}FileDrop Vault — User Manual{% endif %}</h2>
 
-  {% if is_rtl %}
-  <p class="muted">نظام داخلي آمن لتبادل الملفات المشفرة داخل الشبكة المحلية بدون إنترنت.</p>
+  {% match current_user %}
+  {% when Some with (u) %}
+  <div class="alert alert-ok">
+    {% if is_rtl %}
+      دورك الحالي في النظام: <strong>
+        {% if u.role == "admin" %}مدير النظام (admin){% else if u.role == "officer" %}ضابط / مراقب أمني (officer){% else %}مستخدم قياسي (user){% endif %}
+      </strong> — يتم عرض التعليمات المخصصة لصلاحياتك أدناه.
+    {% else %}
+      Your current role: <strong>
+        {% if u.role == "admin" %}System Administrator (admin){% else if u.role == "officer" %}Security Officer (officer){% else %}Standard User (user){% endif %}
+      </strong> — sections below are tailored to your permissions.
+    {% endif %}
+  </div>
+  {% when None %}
+  <div class="alert alert-error">
+    {% if is_rtl %}أنت غير مسجل الدخول حالياً. سجّل الدخول لعرض التعليمات الخاصة بدورك.{% else %}You are not signed in. Sign in to view role-specific instructions.{% endif %}
+  </div>
+  {% endmatch %}
 
-  <h3>1. تسجيل الدخول وتغيير اللغة</h3>
+  {% if is_rtl %}
+  <h3>أنواع المستخدمين والصلاحيات</h3>
   <ul>
-    <li>أدخل اسم المستخدم وكلمة المرور المخصصة لك في صفحة الدخول.</li>
-    <li>يمكنك التبديل بين اللغة <strong>العربية</strong> و<strong>English</strong> في أي وقت من الشريط العلوي.</li>
-    <li>يتم عرض عنوان الشبكة (<span class="mono">IP</span>) الخاص بجهازك في الشريط العلوي للتحقق الأمني.</li>
+    <li><strong>مستخدم قياسي (user):</strong> إرسال واستلام الملفات المشفرة، حماية الملفات برمز PIN، وإلغاء الملفات التي أرسلها.</li>
+    <li><strong>ضابط / مراقب أمني (officer):</strong> جميع صلاحيات المستخدم القياسي + الوصول إلى <strong>سجل التدقيق (/admin/audit)</strong> لمراجعة كل العمليات والتحقق من سلامة سلسلة SHA-256.</li>
+    <li><strong>مدير النظام (admin):</strong> جميع صلاحيات الضابط + <strong>إدارة المستخدمين (/admin/users)</strong> لإنشاء الحسابات، تحديد الأدوار، تقييد عنوان IP للأجهزة، وتعطيل الحسابات.</li>
   </ul>
 
-  <h3>2. إرسال ملف مشفّر</h3>
+  <h3>1. إرسال ملف مشفّر</h3>
   <ul>
     <li>من لوحة التحكم، اختر الملف المطلوب (الحد الأقصى <strong>250 ميجابايت</strong>).</li>
-    <li>اختر <strong>نطاق الصلاحية</strong>:
-      <ul>
-        <li><strong>مستخدمون محددون:</strong> حدد المستلمين من القائمة.</li>
-        <li><strong>قسم كامل:</strong> اكتب اسم القسم المستهدف ليتمكن جميع أفراده من رؤية الملف.</li>
-        <li><strong>أي مستخدم لديه الرابط:</strong> يمكن لأي مستخدم مسجّل الدخول فتح رابط الملف.</li>
-      </ul>
-    </li>
+    <li>اختر <strong>نطاق الصلاحية</strong>: مستخدمون محددون، أو قسم كامل، أو أي مستخدم لديه الرابط (<span class="mono">/d/...</span>).</li>
     <li><strong>رمز PIN (اختياري):</strong> أضف رمز حماية إضافي يطلبه النظام عند التنزيل.</li>
-    <li><strong>الصلاحية وأقصى عدد تنزيلات:</strong> حدد عدد الساعات قبل انتهاء الصلاحية، وعدد مرات التنزيل المسموح بها (مثل: 1 للحذف التلقائي بعد أول تنزيل).</li>
+    <li><strong>الصلاحية وأقصى عدد تنزيلات:</strong> حدد مدة الصلاحية بالساعات وعدد التنزيلات المسموح بها (مثلاً <span class="mono">1</span> للأرشفة التلقائية بعد أول تنزيل).</li>
   </ul>
 
-  <h3>3. قواعد الفحص الأمني التلقائي</h3>
+  <h3>2. الفحص الأمني التلقائي والتنزيل</h3>
   <ul>
-    <li>يتم فحص نوع الملف الحقيقي (Magic Bytes) قبل التشفير والحفظ.</li>
-    <li>يُحظر رفع الملفات التنفيذية أو الخطرة مثل: <span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span> حتى لو تم تغيير امتدادها.</li>
-    <li>تُحفظ جميع الملفات على الخادم مشفرة بتقنية <strong>AES-256-GCM</strong>.</li>
-  </ul>
-
-  <h3>4. استلام وتنزيل الملفات</h3>
-  <ul>
-    <li>تظهر الملفات المرسلة إليك أو لقسمك في قسم <strong>الملفات الواردة</strong>، أو يمكنك فتح رابط المشاركة مباشرة (<span class="mono">/d/...</span>).</li>
-    <li>إذا كان الملف محمياً برمز PIN، أدخل الرمز للبدء في فك التشفير والتنزيل.</li>
-    <li><strong>تنبيه:</strong> إدخال رمز PIN خاطئ <strong>5 مرات</strong> يؤدي إلى قفل الملف تلقائياً لحمايته.</li>
-  </ul>
-
-  <h3>5. إدارة الملفات المرسلة وإلغاء الوصول</h3>
-  <ul>
-    <li>في قسم <strong>الملفات المرسلة</strong> يمكنك متابعة عدد التنزيلات وحالة كل ملف (<span class="badge badge-active">نشط</span> / <span class="badge badge-archived">مؤرشف</span> / <span class="badge badge-revoked">ملغي</span>).</li>
-    <li>اضغط <strong>إلغاء</strong> لإيقاف صلاحية أي ملف فوراً ومنع المستلمين من تنزيله.</li>
+    <li>يتم فحص نوع الملف الحقيقي (Magic Bytes) وحظر الملفات التنفيذية (<span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span>) حتى لو تم تغيير امتدادها.</li>
+    <li>تُحفظ الملفات مشفرة بتقنية <strong>AES-256-GCM</strong>.</li>
+    <li>عند التنزيل، إدخال رمز PIN خاطئ <strong>5 مرات</strong> يؤدي إلى قفل الملف تلقائياً.</li>
+    <li>يمكنك الضغط على <strong>إلغاء</strong> في قسم الملفات المرسلة لإيقاف صلاحية أي ملف فوراً.</li>
   </ul>
   {% else %}
-  <p class="muted">Offline-first encrypted file transfer portal for your local network.</p>
-
-  <h3>1. Signing In &amp; Language</h3>
+  <h3>User Roles &amp; Permissions</h3>
   <ul>
-    <li>Sign in with your assigned username and password.</li>
-    <li>Switch between <strong>English</strong> and <strong>العربية</strong> anytime from the top bar.</li>
-    <li>Your workstation <span class="mono">IP</span> is shown in the top bar for security verification.</li>
+    <li><strong>Standard User (user):</strong> Send and receive encrypted files, protect drops with a PIN, and revoke drops you sent.</li>
+    <li><strong>Security Officer (officer):</strong> All Standard User capabilities + access to the <strong>Audit Log (/admin/audit)</strong> to inspect all events and verify SHA-256 hash-chain integrity.</li>
+    <li><strong>System Administrator (admin):</strong> All Officer capabilities + <strong>User Management (/admin/users)</strong> to create accounts, assign roles, bind workstation IPs, and enable/disable users.</li>
   </ul>
 
-  <h3>2. Sending an Encrypted File</h3>
+  <h3>1. Sending an Encrypted File</h3>
   <ul>
     <li>From the Dashboard, select a file (up to <strong>250 MB</strong>).</li>
-    <li>Choose the <strong>Visibility Mode</strong>:
-      <ul>
-        <li><strong>Specific Users:</strong> Check the allowed recipients.</li>
-        <li><strong>Department:</strong> Enter the target department name.</li>
-        <li><strong>Any Logged-in User with Link:</strong> Anyone signed in who has the <span class="mono">/d/...</span> link can access it.</li>
-      </ul>
-    </li>
+    <li>Choose <strong>Visibility Mode</strong>: Specific Users, Department, or Any Logged-in User with Link (<span class="mono">/d/...</span>).</li>
     <li><strong>Optional PIN:</strong> Require a transfer PIN before decryption and download.</li>
-    <li><strong>Expiry &amp; Max Downloads:</strong> Set how many hours the drop stays active and the maximum number of recipient downloads (e.g. <span class="mono">1</span> for burn-after-download).</li>
+    <li><strong>Expiry &amp; Max Downloads:</strong> Set hours until expiry and max recipient downloads (e.g. <span class="mono">1</span> for auto-archive after 1 download).</li>
   </ul>
 
-  <h3>3. Automatic Security Inspection</h3>
+  <h3>2. Security Inspection &amp; Downloading</h3>
   <ul>
-    <li>Every upload undergoes magic-byte inspection before encryption.</li>
-    <li>Dangerous executables and scripts (<span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span>) are automatically blocked, even if renamed.</li>
-    <li>All files are encrypted at rest with <strong>AES-256-GCM</strong>.</li>
-  </ul>
-
-  <h3>4. Receiving &amp; Downloading Files</h3>
-  <ul>
-    <li>Files shared with you or your department appear in <strong>Incoming Drops</strong>, or you can open a shared <span class="mono">/d/...</span> link directly.</li>
-    <li>If protected by a PIN, enter it to decrypt and download.</li>
-    <li><strong>Security Lock:</strong> <strong>5 failed PIN attempts</strong> automatically lock the transfer.</li>
-  </ul>
-
-  <h3>5. Managing Sent Drops &amp; Kill-Switch</h3>
-  <ul>
-    <li>Track download counts and status (<span class="badge badge-active">ACTIVE</span> / <span class="badge badge-archived">ARCHIVED</span> / <span class="badge badge-revoked">REVOKED</span>) in <strong>Sent Drops</strong>.</li>
-    <li>Click <strong>Revoke</strong> to immediately disable recipient access at any time.</li>
+    <li>Magic-byte inspection blocks dangerous executables (<span class="mono">.exe, .bat, .cmd, .ps1, .vbs, .js, .msi, .lnk</span>) even if renamed.</li>
+    <li>Files are encrypted at rest with <strong>AES-256-GCM</strong>.</li>
+    <li><strong>5 failed PIN attempts</strong> automatically lock the transfer.</li>
+    <li>Click <strong>Revoke</strong> under Sent Drops to immediately disable recipient access.</li>
   </ul>
   {% endif %}
+
+  {% match current_user %}
+  {% when Some with (u) %}
+    {% if u.role == "officer" || u.role == "admin" %}
+    <hr style="border-color:var(--border);margin:1.25rem 0;">
+    {% if is_rtl %}
+    <h3>3. دليل الضابط / المراقب الأمني — سجل التدقيق (<span class="mono">/admin/audit</span>)</h3>
+    <ul>
+      <li>افتح <strong>سجل التدقيق</strong> من الشريط العلوي لمراجعة آخر 200 حدث أمني (رفع، تنزيل، فشل PIN، حظر ملف خطير، إلغاء).</li>
+      <li>تحقق من شارة <strong>سلسلة التجزئة (SHA-256)</strong>: إذا ظهرت باللون الأخضر فهذا يثبت عدم حدوث أي تعديل أو حذف في قاعدة البيانات.</li>
+      <li>راقب أحداث <span class="badge badge-pin">BLOCKED_MALICIOUS</span> و <span class="badge badge-pin">LOCKED_BRUTE_FORCE</span> لاكتشاف محاولات الاختراق أو تخمين الرموز.</li>
+    </ul>
+    {% else %}
+    <h3>3. Security Officer Guide — Audit Ledger (<span class="mono">/admin/audit</span>)</h3>
+    <ul>
+      <li>Open <strong>Audit Log</strong> from the top bar to review the latest 200 security events (uploads, downloads, PIN failures, blocked files, revocations).</li>
+      <li>Check the <strong>Hash Chain Integrity</strong> banner: green confirms zero tampering or deletions in the append-only SQLite ledger.</li>
+      <li>Monitor <span class="badge badge-pin">BLOCKED_MALICIOUS</span> and <span class="badge badge-pin">LOCKED_BRUTE_FORCE</span> events for suspicious activity.</li>
+    </ul>
+    {% endif %}
+    {% endif %}
+
+    {% if u.role == "admin" %}
+    <hr style="border-color:var(--border);margin:1.25rem 0;">
+    {% if is_rtl %}
+    <h3>4. دليل مدير النظام — إدارة المستخدمين والصيانة (<span class="mono">/admin/users</span>)</h3>
+    <ul>
+      <li>من صفحة <strong>المستخدمون</strong> يمكنك إنشاء حسابات جديدة وتحديد القسم والدور (<span class="mono">user</span> / <span class="mono">officer</span> / <span class="mono">admin</span>).</li>
+      <li>يمكنك إدخال <strong>IP الجهاز المقيد</strong> (<span class="mono">bound_ip</span>) لمنع تسجيل دخول الحساب إلا من جهاز عمل محدد.</li>
+      <li>استخدم زر <strong>تعطيل / تفعيل</strong> لإيقاف أي حساب فوراً دون حذف سجلاته من أرشيف التدقيق.</li>
+      <li>تأكد من عمل نسخ احتياطية دورية لملف <span class="mono">master.key</span> ومجلد <span class="mono">storage/</span> على الخادم.</li>
+    </ul>
+    {% else %}
+    <h3>4. System Administrator Guide — User Management (<span class="mono">/admin/users</span>)</h3>
+    <ul>
+      <li>Open <strong>Users</strong> to create accounts and assign department and role (<span class="mono">user</span> / <span class="mono">officer</span> / <span class="mono">admin</span>).</li>
+      <li>Optionally set <strong>Bound Workstation IP</strong> (<span class="mono">bound_ip</span>) so a user can only sign in from their assigned PC.</li>
+      <li>Use <strong>Disable / Enable</strong> to deactivate accounts without breaking historical audit records.</li>
+      <li>Back up <span class="mono">master.key</span> and the <span class="mono">storage/</span> folder regularly.</li>
+    </ul>
+    {% endif %}
+    {% endif %}
+  {% when None %}
+  {% endmatch %}
 
   <div style="margin-top:1.25rem;">
     <a class="btn btn-secondary" href="/">{% if is_rtl %}العودة إلى لوحة التحكم{% else %}Back to Dashboard{% endif %}</a>
