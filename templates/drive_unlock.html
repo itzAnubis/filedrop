@@ -2,8 +2,10 @@
 {% block title %}{% if is_rtl %}فتح المجلد المشترك — FileDrop{% else %}Unlock Shared Drive — FileDrop{% endif %}{% endblock %}
 {% block content %}
 
+{% match flash_ok %}
+{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
 {% match flash_err %}
-{% when Some with (msg) %}<div class="alert alert-err">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
 
 <div class="card" style="max-width:480px;margin:2rem auto;">
   <h2 style="margin-top:0;">🔒 {{ drive.name }}</h2>
@@ -12,12 +14,22 @@
   </p>
 
   {% if drive.is_locked %}
-  <div class="alert alert-err">
+  <div class="alert alert-error">
     {% if is_rtl %}تم قفل هذا المجلد مؤقتاً بسبب محاولات خاطئة متكررة.{% else %}This drive is locked due to repeated invalid attempts.{% endif %}
+  </div>
+  {% if can_manage %}
+  <form method="post" action="/drives/{{ drive.id }}/reset-lock" style="margin-top:0.75rem;">
+    <button type="submit" class="btn btn-success" style="width:100%;">
+      {% if is_rtl %}فك قفل المجلد (صلاحية المدير){% else %}Reset Drive Lock (Manager){% endif %}
+    </button>
+  </form>
+  {% endif %}
+  <div style="margin-top:0.75rem;">
+    <a class="btn btn-secondary" href="/drives">{% if is_rtl %}رجوع{% else %}Back{% endif %}</a>
   </div>
   {% else %}
   <form method="post" action="/drives/{{ drive.id }}/unlock">
-    <div class="field">
+    <div class="form-group">
       <label>{% if is_rtl %}كلمة مرور المجلد / PIN{% else %}Drive Password / PIN{% endif %}</label>
       <input type="password" name="password" required autofocus>
     </div>

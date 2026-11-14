@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::db::UserRecord;
 use rusqlite::{params, Connection, OptionalExtension, Result};
 
@@ -386,7 +387,10 @@ pub fn resolve_user_drive_role(
         let (subj_type, subj_id, role_str) = item;
         let matches = match subj_type.as_str() {
             "user" => subj_id == uid_str,
-            "department" => user_depts.iter().any(|d| d.eq_ignore_ascii_case(&subj_id)),
+            "department" => {
+                let subj_lower = subj_id.to_lowercase();
+                user_depts.iter().any(|d| d.to_lowercase() == subj_lower)
+            }
             _ => false,
         };
         if matches {
@@ -552,6 +556,30 @@ pub fn record_drive_unlock_attempt(
             "Invalid drive password attempt",
         )?;
     }
+    Ok(())
+}
+
+pub fn reset_drive_lock(conn: &Connection, drive_id: &str, actor_user_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE shared_drives SET failed_unlock_attempts = 0, is_locked = 0 WHERE id = ?1",
+        params![drive_id],
+    )?;
+    let rev: i64 = conn.query_row(
+        "SELECT current_revision FROM shared_drives WHERE id = ?1",
+        params![drive_id],
+        |row| row.get(0),
+    )?;
+    log_drive_event(
+        conn,
+        drive_id,
+        rev,
+        None,
+        None,
+        None,
+        actor_user_id,
+        "UNLOCK_OK",
+        "Manager reset brute-force drive lock",
+    )?;
     Ok(())
 }
 

@@ -8,8 +8,8 @@ pub use admin::{
 };
 pub use drives::{
     create_drive_handler, drive_file_download_handler, drive_folder_page, drive_lock_handler,
-    drive_mkdir_handler, drive_root_page, drive_unlock_handler, drive_upload_handler,
-    drives_list_page,
+    drive_mkdir_handler, drive_reset_lock_handler, drive_root_page, drive_unlock_handler,
+    drive_upload_handler, drives_list_page,
 };
 pub use transfers::{
     dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_restore_transfer,
@@ -85,6 +85,7 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "empty_drive_name" => if is_rtl { "اسم المجلد المشترك مطلوب." } else { "Shared drive name is required." },
         "drive_not_found" => if is_rtl { "المجلد المشترك غير موجود." } else { "Shared drive not found." },
         "drive_locked" => if is_rtl { "تم قفل المجلد بسبب محاولات كلمة مرور خاطئة متكررة." } else { "Drive locked due to repeated invalid password attempts." },
+        "drive_unlocked" => if is_rtl { "تم فك قفل المجلد بنجاح. يمكنك الآن إدخال كلمة المرور." } else { "Drive brute-force lock cleared. You may now unlock with password." },
         "invalid_drive_pw" => if is_rtl { "كلمة مرور المجلد غير صحيحة." } else { "Invalid drive password." },
         "mkdir_failed" => if is_rtl { "تعذر إنشاء المجلد الفرعي." } else { "Failed to create subfolder." },
         "preview_only_drive" => if is_rtl { "هذا المجلد مضبوط على وضع المعاينة فقط للمستخدمين ذوي صلاحية القراءة." } else { "This drive is set to Preview-Only for read-only users." },

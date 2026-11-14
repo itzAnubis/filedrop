@@ -44,6 +44,7 @@ fn build_router(state: AppState) -> Router {
         .route("/drives/{id}/folder/{fid}", get(ui::drive_folder_page))
         .route("/drives/{id}/unlock", post(ui::drive_unlock_handler))
         .route("/drives/{id}/lock", post(ui::drive_lock_handler))
+        .route("/drives/{id}/reset-lock", post(ui::drive_reset_lock_handler))
         .route("/drives/{id}/mkdir", post(ui::drive_mkdir_handler))
         .route("/drives/{id}/upload", post(ui::drive_upload_handler))
         .route("/drives/{id}/files/{file_id}/download", get(ui::drive_file_download_handler))
@@ -116,7 +117,7 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    fn setup_test_app() -> (Router, PathBuf) {
+    fn setup_test_app_with_state() -> (Router, AppState, PathBuf) {
         let temp_dir = std::env::temp_dir().join(format!("filedrop_test_{}", Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
 
@@ -132,7 +133,13 @@ mod tests {
             master_key: [0x11u8; 32],
             login_failures: Arc::new(Mutex::new(HashMap::new())),
         };
-        (build_router(state), temp_dir)
+        let router = build_router(state.clone());
+        (router, state, temp_dir)
+    }
+
+    fn setup_test_app() -> (Router, PathBuf) {
+        let (router, _state, temp_dir) = setup_test_app_with_state();
+        (router, temp_dir)
     }
 
     #[tokio::test]
@@ -501,6 +508,741 @@ mod tests {
             .body(Body::from("full_name=Hack&departments=IT_Systems&role=admin"))
             .unwrap();
         assert_eq!(app.oneshot(forbidden_req).await.unwrap().status(), StatusCode::FORBIDDEN);
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_all_transfer_visibility_modes_and_isolation() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+        let h = crypto::hash_pin("pass123").unwrap();
+        let (admin_id, u_ar1, u_ar2) = {
+            let conn = state.db.lock().unwrap();
+            let a = db::create_user(&conn, "sysadmin", "Sys Admin", "IT_Systems", "admin", None, &h).unwrap();
+            let r1 = db::create_user(&conn, "shaker", "Shaker", "تخطيط، نظم", "user", None, &h).unwrap();
+            let r2 = db::create_user(&conn, "fin_ar", "Maged", "مالية", "user", None, &h).unwrap();
+            (a, r1, r2)
+        };
+
+        // 1. specific_users (with duplicate recipient_ids & max_downloads = 1)
+        let boundary = "VISBOUNDARY1";
+        let body_spec = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nspecific_users\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"recipient_ids\"\r\n\r\n2,2\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"max_downloads\"\r\n\r\n1\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"spec.txt\"\r\nContent-Type: text/plain\r\n\r\nSpecific content\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(body_spec))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let created_spec: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap();
+        let tid_spec = created_spec["id"].as_str().unwrap();
+
+        // Sender downloads own copy -> must NOT appear in sender's Inbox or Recipient Activity, and must NOT consume max_downloads
+        let sender_dl = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid_spec))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(sender_dl.status(), StatusCode::OK);
+
+        // Admin views gate & downloads -> must NOT grant Admin explicit access in Admin's Inbox and must NOT consume max_downloads
+        let admin_dl = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid_spec))
+                    .header("X-User-Id", admin_id.to_string())
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_dl.status(), StatusCode::OK);
+
+        // Verify neither sender nor admin appears in their own Inbox for this specific_users drop
+        {
+            let conn = state.db.lock().unwrap();
+            let sender_inbox = db::list_recipient_inbox(&conn, 1, "IT_Systems").unwrap();
+            assert!(!sender_inbox.iter().any(|t| t.id == tid_spec));
+            let admin_inbox = db::list_recipient_inbox(&conn, admin_id, "IT_Systems").unwrap();
+            assert!(!admin_inbox.iter().any(|t| t.id == tid_spec));
+            assert!(!db::is_explicit_recipient(&conn, tid_spec, admin_id));
+            let recips = db::list_transfer_recipients(&conn, tid_spec).unwrap();
+            assert!(!recips.iter().any(|r| r.user_id == 1));
+        }
+
+        // Recipient 2 still sees it in Inbox and can download (1st recipient download)
+        let r2_dl = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid_spec))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r2_dl.status(), StatusCode::OK);
+
+        // 2. department mode with Arabic comma separator
+        let body_dept = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\ndepartment\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"target_departments\"\r\n\r\nلوجستيات، نظم\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"dept.txt\"\r\nContent-Type: text/plain\r\n\r\nDept content\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let resp_dept = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(body_dept))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_dept.status(), StatusCode::CREATED);
+        let tid_dept = serde_json::from_slice::<serde_json::Value>(
+            &axum::body::to_bytes(resp_dept.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // u_ar1 ("تخطيط، نظم") matches "نظم" -> 200 OK; u_ar2 ("مالية") -> 403 FORBIDDEN
+        let dl_ar1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid_dept))
+                    .header("X-User-Id", u_ar1.to_string())
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5002))))
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_ar1.status(), StatusCode::OK);
+
+        let dl_ar2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid_dept))
+                    .header("X-User-Id", u_ar2.to_string())
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5003))))
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_ar2.status(), StatusCode::FORBIDDEN);
+
+        // 3. link_only mode: not in unrelated user's Inbox, but downloadable by any logged-in user
+        let body_link = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nlink_only\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"link.txt\"\r\nContent-Type: text/plain\r\n\r\nLink secret\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let resp_link = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(body_link))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp_link.status(), StatusCode::CREATED);
+        let tid_link = serde_json::from_slice::<serde_json::Value>(
+            &axum::body::to_bytes(resp_link.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        {
+            let conn = state.db.lock().unwrap();
+            let u3_inbox = db::list_recipient_inbox(&conn, 3, "Finance").unwrap();
+            assert!(!u3_inbox.iter().any(|t| t.id == tid_link));
+        }
+
+        let dl_link = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid_link))
+                    .header("X-User-Id", "3")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5004))))
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_link.status(), StatusCode::OK);
+
+        // 4. Empty recipients / empty departments rejected cleanly
+        let body_empty_recip = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nspecific_users\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let empty_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(body_empty_recip))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(empty_resp.status(), StatusCode::BAD_REQUEST);
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_pin_lockout_restore_and_exhausted_restore_lifecycle() {
+        let (app, _state, temp_dir) = setup_test_app_with_state();
+
+        let boundary = "LOCKBOUND1";
+        let body_str = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nspecific_users\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"recipient_ids\"\r\n\r\n2\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"pin\"\r\n\r\n7788\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"max_downloads\"\r\n\r\n1\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pin.txt\"\r\nContent-Type: text/plain\r\n\r\nSecret PIN Payload\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let upload_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(body_str))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(upload_resp.status(), StatusCode::CREATED);
+        let tid = serde_json::from_slice::<serde_json::Value>(
+            &axum::body::to_bytes(upload_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 5 wrong PIN attempts -> locks & archives transfer
+        for _ in 0..5 {
+            let bad = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!("/api/transfers/{}/download", tid))
+                        .header("X-User-Id", "2")
+                        .header("Content-Type", "application/json")
+                        .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                        .body(Body::from(r#"{"pin":"0000"}"#))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+        }
+
+        // Next attempt returns 410 GONE (since locked transfer is also auto-archived for sender restore)
+        let blocked = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from(r#"{"pin":"7788"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(blocked.status(), StatusCode::GONE);
+
+        // Sender restores -> unlocks & un-archives
+        let restore1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/restore", tid))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(restore1.status(), StatusCode::OK);
+
+        // Recipient downloads 1st time with valid PIN -> 200 OK, hits max_downloads=1 & auto-archives
+        let dl1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from(r#"{"pin":"7788"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl1.status(), StatusCode::OK);
+
+        // 2nd download fails (exhausted/archived) until sender restores
+        let dl_exhausted = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from(r#"{"pin":"7788"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_exhausted.status(), StatusCode::GONE);
+
+        // Sender restores again -> grants +1 download (max_downloads becomes 2)
+        let restore2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/restore", tid))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(restore2.status(), StatusCode::OK);
+
+        let dl2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/transfers/{}/download", tid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/json")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from(r#"{"pin":"7788"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl2.status(), StatusCode::OK);
+
+        // Sender revokes -> permanent; restore cannot un-revoke
+        let rev = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/revoke", tid))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rev.status(), StatusCode::OK);
+
+        let restore_after_revoke = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/restore", tid))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(restore_after_revoke.status(), StatusCode::BAD_REQUEST);
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_bound_ip_and_shared_drive_lock_reset_and_preview_only() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+        let h_pw = crypto::hash_pin("ippass123").unwrap();
+        {
+            let conn = state.db.lock().unwrap();
+            db::create_user(&conn, "bounduser", "Bound User", "IT_Systems", "user", Some("10.10.10.5"), &h_pw)
+                .unwrap();
+        }
+
+        // 1. Bound IP blocks login from wrong IP (returns 200 OK login error page without Set-Cookie)
+        let bad_ip_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/login")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("username=bounduser&password=ippass123"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_ip_login.status(), StatusCode::OK);
+        assert!(bad_ip_login.headers().get(header::SET_COOKIE).is_none());
+
+        // Succeeds from exact bound IP 10.10.10.5
+        let good_ip_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/login")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([10, 10, 10, 5], 5000))))
+                    .body(Body::from("username=bounduser&password=ippass123"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(good_ip_login.status(), StatusCode::SEE_OTHER);
+        assert!(good_ip_login.headers().get(header::SET_COOKIE).is_some());
+
+        // 2. Preview-only password-protected Shared Drive
+        let create_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drives")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(
+                        "name=PreviewVault&departments=Logistics&department_role=read_only&password=secpin&preview_only=1",
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_resp.status(), StatusCode::SEE_OTHER);
+        let drive_id = create_resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .trim_start_matches("/drives/")
+            .split('?')
+            .next()
+            .unwrap()
+            .to_string();
+
+        // Unlock drive as manager (id=1) & upload file v1
+        let mgr_unlock = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/unlock", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("password=secpin"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let mgr_cookie = mgr_unlock
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let boundary = "PVBOUND1";
+        let up_body = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"policy.txt\"\r\nContent-Type: text/plain\r\n\r\nPreview policy\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let up_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/upload", drive_id))
+                    .header("X-User-Id", "1")
+                    .header(header::COOKIE, &mgr_cookie)
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(up_body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_resp.status(), StatusCode::SEE_OTHER);
+
+        let file_id: String = {
+            let conn = state.db.lock().unwrap();
+            conn.query_row(
+                "SELECT id FROM drive_files WHERE drive_id = ?1 LIMIT 1",
+                rusqlite::params![drive_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+
+        // ReadOnly user (id=2, Logistics) unlocks, sees gate, tries raw download -> redirected with preview_only_drive
+        let ro_unlock = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/unlock", drive_id))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from("password=secpin"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let ro_cookie = ro_unlock
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let ro_dl = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/download", drive_id, file_id))
+                    .header("X-User-Id", "2")
+                    .header(header::COOKIE, &ro_cookie)
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ro_dl.status(), StatusCode::SEE_OTHER);
+        assert!(ro_dl
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("preview_only_drive"));
+
+        // Manager can download raw file -> 200 OK
+        let mgr_dl = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/files/{}/download", drive_id, file_id))
+                    .header("X-User-Id", "1")
+                    .header(header::COOKIE, &mgr_cookie)
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mgr_dl.status(), StatusCode::OK);
+
+        // 3. 5 wrong drive password attempts lock the drive; Manager resets lock and unlocks again
+        for _ in 0..5 {
+            let _ = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(format!("/drives/{}/unlock", drive_id))
+                        .header("X-User-Id", "2")
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                        .body(Body::from("password=wrong"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+        }
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(db::get_drive_by_id(&conn, &drive_id).unwrap().unwrap().is_locked);
+        }
+
+        // Even valid password fails while locked
+        let while_locked = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/unlock", drive_id))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from("password=secpin"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(while_locked
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("drive_locked"));
+
+        // Non-manager cannot reset lock
+        let non_mgr_reset = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/reset-lock", drive_id))
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(non_mgr_reset
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("forbidden"));
+
+        // Manager resets lock -> unlock works again
+        let mgr_reset = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/reset-lock", drive_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(mgr_reset
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("drive_unlocked"));
+
+        let after_reset = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/unlock", drive_id))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5001))))
+                    .body(Body::from("password=secpin"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(after_reset.headers().get(header::SET_COOKIE).is_some());
 
         let _ = fs::remove_dir_all(temp_dir);
     }

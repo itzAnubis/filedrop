@@ -1,6 +1,7 @@
 use super::audit::log_audit_event;
 use rusqlite::{params, Connection, Result};
 use serde::Serialize;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TransferSummary {
@@ -51,9 +52,15 @@ pub fn department_matches(target_department: Option<&str>, user_dept: &str) -> b
         return false;
     };
     let user_depts = crate::db::parse_departments(user_dept);
-    raw.split(',')
+    raw.split([',', '\u{060C}'])
         .map(str::trim)
-        .any(|target| !target.is_empty() && user_depts.iter().any(|ud| ud.eq_ignore_ascii_case(target)))
+        .any(|target| {
+            let target_lower = target.to_lowercase();
+            !target.is_empty()
+                && user_depts
+                    .iter()
+                    .any(|ud| ud.to_lowercase() == target_lower)
+        })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -187,7 +194,7 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
 
     for &uid in input.recipient_user_ids {
         conn.execute(
-            "INSERT INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+            "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id, is_explicit) VALUES (?1, ?2, 1)",
             params![input.id, uid],
         )?;
     }
@@ -318,6 +325,8 @@ pub fn restore_transfer(
     let changed = conn.execute(
         "UPDATE transfers
          SET archived_at = NULL,
+             is_locked = 0,
+             failed_pin_attempts = 0,
              expires_at = CASE
                  WHEN expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                  THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+24 hours')
@@ -329,7 +338,8 @@ pub fn restore_transfer(
                  ELSE max_downloads
              END
          WHERE id = ?1 AND sender_id = ?2
-           AND archived_at IS NOT NULL AND revoked_at IS NULL AND deleted_at IS NULL",
+           AND (archived_at IS NOT NULL OR is_locked = 1)
+           AND revoked_at IS NULL AND deleted_at IS NULL",
         params![transfer_id, actor_user_id],
     )?;
 
@@ -398,7 +408,7 @@ pub fn record_recipient_view(
     actor_ip: &str,
 ) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id, is_explicit) VALUES (?1, ?2, 0)",
         params![transfer_id, user_id],
     )?;
     let changed = conn.execute(
@@ -426,7 +436,7 @@ pub fn record_recipient_download(
     user_id: i64,
 ) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id) VALUES (?1, ?2)",
+        "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id, is_explicit) VALUES (?1, ?2, 0)",
         params![transfer_id, user_id],
     )?;
     conn.execute(
@@ -468,7 +478,7 @@ pub fn list_transfer_recipients(
 
 pub fn is_explicit_recipient(conn: &Connection, transfer_id: &str, user_id: i64) -> bool {
     conn.query_row(
-        "SELECT COUNT(*) FROM transfer_recipients WHERE transfer_id = ?1 AND user_id = ?2",
+        "SELECT COUNT(*) FROM transfer_recipients WHERE transfer_id = ?1 AND user_id = ?2 AND is_explicit = 1",
         params![transfer_id, user_id],
         |r| r.get::<_, i64>(0),
     )
@@ -497,7 +507,7 @@ pub fn list_recipient_inbox(
            AND t.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
            AND (t.max_downloads IS NULL OR t.recipient_downloads < t.max_downloads)
            AND (
-               (t.visibility_mode = 'specific_users' AND tr.user_id = ?1)
+               (t.visibility_mode = 'specific_users' AND tr.user_id = ?1 AND tr.is_explicit = 1)
                OR t.visibility_mode = 'department'
            )
          ORDER BY t.created_at DESC",
@@ -668,24 +678,52 @@ pub fn list_top_senders(conn: &Connection, limit: i64) -> Result<Vec<TopSenderSt
 
 pub fn list_department_stats(conn: &Connection) -> Result<Vec<DepartmentStat>> {
     let mut stmt = conn.prepare(
-        "SELECT u.department,
-                COUNT(DISTINCT u.id) AS user_count,
+        "SELECT u.id, u.department,
                 COUNT(t.id) AS files_sent,
                 COALESCE(SUM(t.download_count), 0) AS total_downloads
          FROM users u
          LEFT JOIN transfers t ON t.sender_id = u.id
-         GROUP BY u.department
-         ORDER BY files_sent DESC, user_count DESC",
+         GROUP BY u.id",
     )?;
     let rows = stmt.query_map([], |r| {
-        Ok(DepartmentStat {
-            department: r.get(0)?,
-            user_count: r.get(1)?,
-            files_sent: r.get(2)?,
-            total_downloads: r.get(3)?,
-        })
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
     })?;
-    rows.collect()
+
+    let mut agg: BTreeMap<String, (String, HashSet<i64>, i64, i64)> = BTreeMap::new();
+    for item in rows {
+        let (uid, raw_dept, files_sent, total_downloads) = item?;
+        for dept in crate::db::parse_departments(&raw_dept) {
+            let key = dept.to_lowercase();
+            let entry = agg
+                .entry(key)
+                .or_insert_with(|| (dept, HashSet::new(), 0, 0));
+            entry.1.insert(uid);
+            entry.2 += files_sent;
+            entry.3 += total_downloads;
+        }
+    }
+
+    let mut out: Vec<DepartmentStat> = agg
+        .into_values()
+        .map(|(department, users, files_sent, total_downloads)| DepartmentStat {
+            department,
+            user_count: users.len() as i64,
+            files_sent,
+            total_downloads,
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.files_sent
+            .cmp(&a.files_sent)
+            .then_with(|| b.user_count.cmp(&a.user_count))
+            .then_with(|| a.department.cmp(&b.department))
+    });
+    Ok(out)
 }
 
 #[cfg(test)]

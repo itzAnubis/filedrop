@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::{
     auth::{extract_auth_user, extract_client_ip, get_cookie, is_rtl_request},
     crypto,
@@ -95,6 +96,8 @@ struct DriveUnlockTemplate {
     client_ip: String,
     current_user: Option<db::UserRecord>,
     drive: db::SharedDriveRecord,
+    can_manage: bool,
+    flash_ok: Option<String>,
     flash_err: Option<String>,
 }
 
@@ -227,7 +230,7 @@ pub async fn create_drive_handler(
     let default_role = DriveRole::from_str(&form.department_role).unwrap_or(DriveRole::Contribute);
     let dept_roles: Vec<(String, DriveRole)> = form
         .departments
-        .split(',')
+        .split([',', '\u{060C}'])
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|d| (d.to_string(), default_role))
@@ -318,6 +321,8 @@ async fn render_drive_folder(
             client_ip,
             current_user: Some(user),
             drive,
+            can_manage: role.can_manage(),
+            flash_ok: translate_flash(q.ok, is_rtl),
             flash_err: translate_flash(q.err, is_rtl),
         });
     }
@@ -435,6 +440,30 @@ pub async fn drive_lock_handler(Path(drive_id): Path<String>) -> Response {
         .header(header::SET_COOKIE, clear_cookie)
         .body(axum::body::Body::empty())
         .unwrap()
+}
+
+pub async fn drive_reset_lock_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(drive_id): Path<String>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next=/drives/{}", drive_id)).into_response();
+    };
+
+    let conn = state.db.lock().unwrap();
+    let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+        return Redirect::to("/drives?err=forbidden").into_response();
+    };
+    if !role.can_manage() {
+        return Redirect::to(&format!("/drives/{}?err=forbidden", drive_id)).into_response();
+    }
+
+    if db::reset_drive_lock(&conn, &drive_id, user.id).is_err() {
+        return Redirect::to(&format!("/drives/{}?err=db_error", drive_id)).into_response();
+    }
+
+    Redirect::to(&format!("/drives/{}?ok=drive_unlocked", drive_id)).into_response()
 }
 
 pub async fn drive_mkdir_handler(

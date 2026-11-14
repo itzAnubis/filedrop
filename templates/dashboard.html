@@ -149,9 +149,9 @@
                 <span class="short-link-box">/d/{{ item.id }}</span>
                 <span class="muted mono">
                   {% if is_rtl %}
-                    {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}أقسام{% else %}عبر الرابط{% endif %}
+                    {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}أقسام{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% else %}عبر الرابط{% endif %}
                   {% else %}
-                    {{ item.visibility_mode }}
+                    {{ item.visibility_mode }}{% if item.visibility_mode == "department" %}{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% endif %}
                   {% endif %}
                 </span>
               </td>

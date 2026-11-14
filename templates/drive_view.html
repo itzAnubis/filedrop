@@ -5,7 +5,7 @@
 {% match flash_ok %}
 {% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
 {% match flash_err %}
-{% when Some with (msg) %}<div class="alert alert-err">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
@@ -82,8 +82,8 @@
   {% if folders.is_empty() && files.is_empty() %}
   <p style="color:var(--muted);margin:0;">{% if is_rtl %}هذا المجلد فارغ حالياً.{% else %}This folder is currently empty.{% endif %}</p>
   {% else %}
-  <div style="overflow-x:auto;">
-    <table class="table">
+  <div class="table-wrap">
+    <table>
       <thead>
         <tr>
           <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
@@ -142,8 +142,8 @@
   {% if events.is_empty() %}
   <p style="color:var(--muted);margin:0;">{% if is_rtl %}لا توجد أحداث بعد.{% else %}No activity recorded yet.{% endif %}</p>
   {% else %}
-  <div style="overflow-x:auto;">
-    <table class="table">
+  <div class="table-wrap">
+    <table>
       <thead>
         <tr>
           <th>{% if is_rtl %}المراجعة{% else %}Rev{% endif %}</th>

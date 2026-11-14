@@ -209,7 +209,7 @@ function openEditUser(btn) {
   const role = btn.dataset.role || 'user';
   const ip = btn.dataset.ip || '';
 
-  const userDepts = deptsRaw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const userDepts = deptsRaw.split(/[,،]/).map(s => s.trim().toLowerCase()).filter(Boolean);
 
   document.getElementById('edit-username-label').textContent = username;
   document.getElementById('edit-user-form').action = '/admin/users/' + id + '/update';

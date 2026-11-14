@@ -7,8 +7,8 @@ pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEn
 pub use drives::{
     create_shared_drive, create_subfolder, get_drive_by_id, get_drive_file_for_download,
     list_accessible_drives, list_drive_events, list_folder_contents, record_drive_file_download,
-    record_drive_unlock_attempt, resolve_user_drive_role, upload_drive_file, DriveBreadcrumb,
-    DriveEventRecord, DriveFolderRecord, DriveRole, SharedDriveRecord,
+    record_drive_unlock_attempt, reset_drive_lock, resolve_user_drive_role, upload_drive_file,
+    DriveBreadcrumb, DriveEventRecord, DriveFolderRecord, DriveRole, SharedDriveRecord,
 };
 pub use transfers::{
     archive_transfer, create_transfer, department_matches, get_command_stats,
@@ -96,6 +96,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             first_viewed_at TEXT,
             downloaded_at   TEXT,
             download_count  INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
+            is_explicit     INTEGER NOT NULL DEFAULT 1 CHECK (is_explicit IN (0, 1)),
             PRIMARY KEY (transfer_id, user_id)
         ) STRICT;
 
@@ -153,6 +154,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
 
     let _ = conn.execute(
         "ALTER TABLE transfer_recipients ADD COLUMN download_count INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE transfer_recipients ADD COLUMN is_explicit INTEGER NOT NULL DEFAULT 1",
         [],
     );
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN note TEXT", []);

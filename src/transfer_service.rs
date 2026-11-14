@@ -74,9 +74,11 @@ pub async fn process_multipart_upload(
             }
             "target_department" | "target_departments" => {
                 if let Ok(v) = field.text().await {
-                    for part in v.split(',') {
+                    for part in v.split([',', '\u{060C}']) {
                         let trimmed = part.trim();
-                        if !trimmed.is_empty() && !target_departments.iter().any(|d| d == trimmed) {
+                        if !trimmed.is_empty()
+                            && !target_departments.iter().any(|d| d.to_lowercase() == trimmed.to_lowercase())
+                        {
                             target_departments.push(trimmed.to_string());
                         }
                     }
@@ -303,7 +305,14 @@ pub fn execute_download(
                 let new_attempts = failed_attempts + 1;
                 let lock_now = if new_attempts >= 5 { 1 } else { 0 };
                 let _ = conn.execute(
-                    "UPDATE transfers SET failed_pin_attempts = ?1, is_locked = ?2 WHERE id = ?3",
+                    "UPDATE transfers
+                     SET failed_pin_attempts = ?1,
+                         is_locked = ?2,
+                         archived_at = CASE
+                             WHEN ?2 = 1 THEN COALESCE(archived_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                             ELSE archived_at
+                         END
+                     WHERE id = ?3",
                     params![new_attempts, lock_now, transfer_id],
                 );
                 let action = if lock_now == 1 {
@@ -329,12 +338,14 @@ pub fn execute_download(
     let plaintext = crypto::decrypt_bytes(&ciphertext, &nonce_hex, &state.master_key)
         .map_err(DownloadError::DecryptFailed)?;
 
-    // Always count every download (sender, admin, and recipients) in total numbers & per-user activity
+    // Always count every download (sender, admin, and recipients) in total numbers
     let _ = conn.execute(
         "UPDATE transfers SET download_count = download_count + 1 WHERE id = ?1",
         params![transfer_id],
     );
-    let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
+    if !is_sender {
+        let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
+    }
 
     // Only non-sender, non-admin downloads count toward the recipient max_downloads limit
     if !is_sender && !is_admin {

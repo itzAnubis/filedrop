@@ -109,9 +109,10 @@ pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Resu
 
 pub fn parse_departments(raw: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for part in raw.split(',') {
+    for part in raw.split([',', '\u{060C}']) {
         let trimmed = part.trim();
-        if !trimmed.is_empty() && !out.iter().any(|d: &String| d.eq_ignore_ascii_case(trimmed)) {
+        let trimmed_lower = trimmed.to_lowercase();
+        if !trimmed.is_empty() && !out.iter().any(|d: &String| d.to_lowercase() == trimmed_lower) {
             out.push(trimmed.to_string());
         }
     }
@@ -155,11 +156,12 @@ pub fn list_departments(conn: &Connection) -> Result<Vec<String>> {
     let mut depts = Vec::new();
     for row in rows {
         for d in parse_departments(&row?) {
-            if !depts.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&d)) {
+            let d_lower = d.to_lowercase();
+            if !depts.iter().any(|existing: &String| existing.to_lowercase() == d_lower) {
                 depts.push(d);
             }
         }
     }
-    depts.sort_by_key(|d| d.to_ascii_lowercase());
+    depts.sort_by_key(|d| d.to_lowercase());
     Ok(depts)
 }
