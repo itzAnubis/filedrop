@@ -15,6 +15,18 @@
     <p><strong>{% if is_rtl %}رابط المشاركة القصير:{% else %}Short Share Link:{% endif %}</strong> <span class="short-link-box">/d/{{ info.id }}</span></p>
     <p><strong>{% if is_rtl %}اسم الملف:{% else %}Filename:{% endif %}</strong> {{ info.original_filename }}</p>
     <p><strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}</p>
+    <p>
+      <strong>{% if is_rtl %}نطاق الصلاحية:{% else %}Visibility Scope:{% endif %}</strong>
+      {% if info.visibility_mode == "specific_users" %}
+        <span class="badge">{% if is_rtl %}مستخدمون محددون{% else %}Specific Users{% endif %}</span>
+      {% else if info.visibility_mode == "department" %}
+        <span class="badge">{% if is_rtl %}أقسام{% else %}Departments{% endif %}</span>
+        {% match info.target_department %}
+        {% when Some with (d) %} <span class="mono">({{ d }})</span>{% when None %}{% endmatch %}
+      {% else %}
+        <span class="badge">{% if is_rtl %}عبر الرابط{% else %}Link Only{% endif %}</span>
+      {% endif %}
+    </p>
     <p><strong>{% if is_rtl %}النوع / الحجم:{% else %}Type / Size:{% endif %}</strong> <span class="mono">{{ info.mime_type }} ({{ info.display_size(is_rtl) }})</span></p>
     <p><strong>SHA-256:</strong> <span class="mono" style="word-break:break-all;">{{ info.sha256_hash }}</span></p>
     {% match info.note %}
