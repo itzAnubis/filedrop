@@ -99,6 +99,7 @@ pub struct DrivesListTemplate {
     pub drives: Vec<DriveSummaryView>,
     pub departments: Vec<String>,
     pub can_create: bool,
+    pub state_ver: i64,
     pub flash_ok: Option<String>,
     pub flash_err: Option<String>,
 }
@@ -143,6 +144,7 @@ pub struct DriveViewTemplate {
     pub folders: Vec<db::DriveFolderRecord>,
     pub files: Vec<DriveFileView>,
     pub events: Vec<db::DriveEventRecord>,
+    pub state_ver: i64,
     pub flash_ok: Option<String>,
     pub flash_err: Option<String>,
 }
@@ -320,11 +322,17 @@ pub async fn drives_list_page(
     let is_rtl = is_rtl_request(&headers);
     let client_ip = extract_client_ip(&headers, addr);
 
-    let (drives, departments) = {
+    let (state_ver, drives, departments) = {
         let conn = state.db.lock().unwrap();
+        let ver = db::get_drives_state_version(&conn, None);
+        if let Some(client_ver) = headers.get("X-State-Ver").and_then(|v| v.to_str().ok())
+            && client_ver.trim().parse::<i64>().ok() == Some(ver)
+        {
+            return StatusCode::NO_CONTENT.into_response();
+        }
         let list = db::list_accessible_drives(&conn, &user).unwrap_or_default();
         let depts = db::list_departments(&conn).unwrap_or_default();
-        (list, depts)
+        (ver, list, depts)
     };
 
     let drive_views = drives
@@ -354,6 +362,7 @@ pub async fn drives_list_page(
         drives: drive_views,
         departments,
         can_create,
+        state_ver,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })
@@ -500,12 +509,18 @@ async fn render_drive_folder(
         );
     }
 
-    let (breadcrumbs, folders, files, events) = {
+    let (state_ver, breadcrumbs, folders, files, events) = {
         let conn = state.db.lock().unwrap();
+        let ver = db::get_drives_state_version(&conn, Some(&drive_id));
+        if let Some(client_ver) = headers.get("X-State-Ver").and_then(|v| v.to_str().ok())
+            && client_ver.trim().parse::<i64>().ok() == Some(ver)
+        {
+            return StatusCode::NO_CONTENT.into_response();
+        }
         let (bc, flds, fls) = db::list_folder_contents(&conn, &drive_id, folder_id.as_deref())
             .unwrap_or_default();
         let evs = db::list_drive_events(&conn, &drive_id, 25).unwrap_or_default();
-        (bc, flds, fls, evs)
+        (ver, bc, flds, fls, evs)
     };
 
     let file_views = files
@@ -542,6 +557,7 @@ async fn render_drive_folder(
         folders,
         files: file_views,
         events,
+        state_ver,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })

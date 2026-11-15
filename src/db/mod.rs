@@ -6,20 +6,21 @@ pub mod users;
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
 pub use drives::{
     create_shared_drive, create_subfolder, delete_drive_file, delete_shared_drive,
-    delete_subfolder, get_drive_by_id, get_drive_file_for_download, get_folder_ancestors,
-    get_subfolder_by_id, list_accessible_drives, list_drive_events, list_folder_contents,
-    record_drive_file_download, record_drive_file_preview, record_drive_unlock_attempt,
-    record_folder_unlock_attempt, rename_shared_drive, rename_subfolder, reset_drive_lock,
-    resolve_user_drive_role, upload_drive_file, DriveBreadcrumb, DriveEventRecord,
-    DriveFileBlobInfo, DriveFolderRecord, DriveRole, SharedDriveRecord,
+    delete_subfolder, get_drive_by_id, get_drive_file_for_download, get_drives_state_version,
+    get_folder_ancestors, get_subfolder_by_id, list_accessible_drives, list_drive_events,
+    list_folder_contents, record_drive_file_download, record_drive_file_preview,
+    record_drive_unlock_attempt, record_folder_unlock_attempt, rename_shared_drive,
+    rename_subfolder, reset_drive_lock, resolve_user_drive_role, upload_drive_file,
+    DriveBreadcrumb, DriveEventRecord, DriveFileBlobInfo, DriveFolderRecord, DriveRole,
+    SharedDriveRecord,
 };
 pub use transfers::{
     archive_transfer, create_transfer, department_matches, get_command_stats,
-    get_transfer_gate_info, is_explicit_recipient, list_department_stats, list_recipient_inbox,
-    list_sender_vault, list_top_senders, list_transfer_recipients, record_recipient_download,
-    record_recipient_view, restore_transfer, revoke_transfer, soft_delete_transfer,
-    sync_archived_transfers, CommandStats, DepartmentStat, NewTransfer, RecipientActivity,
-    TopSenderStat, TransferGateInfo, TransferSummary,
+    get_transfer_gate_info, get_transfers_state_version, is_explicit_recipient,
+    list_department_stats, list_recipient_inbox, list_sender_vault, list_top_senders,
+    list_transfer_recipients, record_recipient_download, record_recipient_view, restore_transfer,
+    revoke_transfer, soft_delete_transfer, sync_archived_transfers, CommandStats, DepartmentStat,
+    NewTransfer, RecipientActivity, TopSenderStat, TransferGateInfo, TransferSummary,
 };
 pub use users::{
     count_users, create_user, get_user_by_id, get_user_by_username, list_active_users,

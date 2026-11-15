@@ -1832,4 +1832,224 @@ mod tests {
 
         let _ = fs::remove_dir_all(temp_dir);
     }
+
+    #[tokio::test]
+    async fn test_conditional_live_refresh_204_and_200_on_change() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+
+        // 1. Upload a transfer via API
+        let boundary = "----LivePollBoundary99";
+        let mp = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nlink_only\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"expires_in_hours\"\r\n\r\n24\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"live_report.txt\"\r\nContent-Type: text/plain\r\n\r\nlive-refresh-payload\r\n\
+             --{b}--\r\n",
+            b = boundary
+        );
+        let up_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(mp))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_res.status(), StatusCode::CREATED);
+        let up_body = axum::body::to_bytes(up_res.into_body(), usize::MAX).await.unwrap();
+        let up_json: serde_json::Value = serde_json::from_slice(&up_body).unwrap();
+        let tid = up_json["id"].as_str().unwrap().to_string();
+
+        // 2. Check current state_ver for transfers
+        let ver1 = {
+            let conn = state.db.lock().unwrap();
+            db::get_transfers_state_version(&conn)
+        };
+        assert!(ver1 > 0);
+
+        // 3. Polling GET / with matching X-State-Ver returns 204 No Content (0 bytes)
+        let poll_dash_unchanged = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .header("X-User-Id", "1")
+                    .header("HX-Request", "true")
+                    .header("X-State-Ver", ver1.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(poll_dash_unchanged.status(), StatusCode::NO_CONTENT);
+
+        // Polling GET /d/{tid} with matching X-State-Ver returns 204 No Content
+        let poll_drop_unchanged = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/d/{}", tid))
+                    .header("X-User-Id", "1")
+                    .header("HX-Request", "true")
+                    .header("X-State-Ver", ver1.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(poll_drop_unchanged.status(), StatusCode::NO_CONTENT);
+
+        // 4. Trigger a state change (download the file as user 2)
+        let dl_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/download", tid))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(""))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_res.status(), StatusCode::OK);
+
+        // 5. Polling GET / and GET /d/{tid} with stale X-State-Ver (ver1) now returns 200 OK with updated HTML & new state_ver
+        let poll_dash_changed = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .header("X-User-Id", "1")
+                    .header("HX-Request", "true")
+                    .header("X-State-Ver", ver1.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(poll_dash_changed.status(), StatusCode::OK);
+        let dash_html = String::from_utf8(
+            axum::body::to_bytes(poll_dash_changed.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        let ver2 = {
+            let conn = state.db.lock().unwrap();
+            db::get_transfers_state_version(&conn)
+        };
+        assert!(ver2 > ver1);
+        assert!(dash_html.contains(&format!("\"X-State-Ver\": \"{}\"", ver2)));
+
+        // 6. Test Shared Drives conditional 204 No Content and 200 OK on change
+        let create_drv = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drives")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(
+                        "name=LiveDrive&departments=Logistics&department_role=editor",
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_drv.status(), StatusCode::SEE_OTHER);
+        let drive_id = create_drv
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .trim_start_matches("/drives/")
+            .split('?')
+            .next()
+            .unwrap()
+            .to_string();
+
+        let drv_ver1 = {
+            let conn = state.db.lock().unwrap();
+            db::get_drives_state_version(&conn, Some(&drive_id))
+        };
+        assert!(drv_ver1 > 0);
+
+        let poll_drive_unchanged = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("HX-Request", "true")
+                    .header("X-State-Ver", drv_ver1.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(poll_drive_unchanged.status(), StatusCode::NO_CONTENT);
+
+        // Create a folder inside drive -> state version advances -> stale X-State-Ver returns 200 OK
+        let mkdir_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/mkdir", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("name=LiveSubfolder&parent_folder_id="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(mkdir_res.status(), StatusCode::SEE_OTHER);
+
+        let poll_drive_changed = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("HX-Request", "true")
+                    .header("X-State-Ver", drv_ver1.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(poll_drive_changed.status(), StatusCode::OK);
+        let drv_html = String::from_utf8(
+            axum::body::to_bytes(poll_drive_changed.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(drv_html.contains("LiveSubfolder"));
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
 }

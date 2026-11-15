@@ -26,6 +26,7 @@ struct DashboardTemplate {
     departments: Vec<String>,
     inbox: Vec<db::TransferSummary>,
     sent: Vec<db::TransferSummary>,
+    state_ver: i64,
     flash_ok: Option<String>,
     flash_err: Option<String>,
 }
@@ -39,6 +40,7 @@ struct DropGateTemplate {
     info: db::TransferGateInfo,
     is_sender: bool,
     recipients: Vec<db::RecipientActivity>,
+    state_ver: i64,
     error: Option<String>,
     unavailable_reason: Option<String>,
 }
@@ -62,6 +64,13 @@ pub async fn dashboard_page(
 
     let is_rtl = is_rtl_request(&headers);
     let conn = state.db.lock().unwrap();
+    let state_ver = db::get_transfers_state_version(&conn);
+    if let Some(client_ver) = headers.get("X-State-Ver").and_then(|v| v.to_str().ok())
+        && client_ver.trim().parse::<i64>().ok() == Some(state_ver)
+    {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+
     let active_users = db::list_active_users(&conn).unwrap_or_default();
     let departments = db::list_departments(&conn).unwrap_or_default();
     let inbox = db::list_recipient_inbox(&conn, user.id, &user.department).unwrap_or_default();
@@ -75,6 +84,7 @@ pub async fn dashboard_page(
         departments,
         inbox,
         sent,
+        state_ver,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })
@@ -166,16 +176,28 @@ pub async fn drop_gate_page(
     let client_ip = extract_client_ip(&headers, addr);
     let conn = state.db.lock().unwrap();
 
+    if !headers.contains_key("HX-Request")
+        && let Ok(Some(info_preview)) = db::get_transfer_gate_info(&conn, &transfer_id)
+    {
+        let unavail = check_gate_availability(&conn, &info_preview, &user, is_rtl);
+        if user.id != info_preview.sender_id && unavail.is_none() {
+            let _ = db::record_recipient_view(&conn, &transfer_id, user.id, &client_ip);
+        }
+    }
+
+    let state_ver = db::get_transfers_state_version(&conn);
+    if let Some(client_ver) = headers.get("X-State-Ver").and_then(|v| v.to_str().ok())
+        && client_ver.trim().parse::<i64>().ok() == Some(state_ver)
+    {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+
     let Ok(Some(info)) = db::get_transfer_gate_info(&conn, &transfer_id) else {
         return (StatusCode::NOT_FOUND, "Transfer not found").into_response();
     };
 
     let unavailable_reason = check_gate_availability(&conn, &info, &user, is_rtl);
     let is_sender = user.id == info.sender_id;
-
-    if !is_sender && unavailable_reason.is_none() {
-        let _ = db::record_recipient_view(&conn, &transfer_id, user.id, &client_ip);
-    }
 
     let recipients = if is_sender {
         db::list_transfer_recipients(&conn, &transfer_id).unwrap_or_default()
@@ -190,6 +212,7 @@ pub async fn drop_gate_page(
         info,
         is_sender,
         recipients,
+        state_ver,
         error: None,
         unavailable_reason,
     })
@@ -213,6 +236,7 @@ pub async fn ui_download_transfer(
         Ok(resp) => resp,
         Err(err) => {
             let conn = state.db.lock().unwrap();
+            let state_ver = db::get_transfers_state_version(&conn);
             let Ok(Some(info)) = db::get_transfer_gate_info(&conn, &transfer_id) else {
                 return (StatusCode::NOT_FOUND, "Transfer not found").into_response();
             };
@@ -241,6 +265,7 @@ pub async fn ui_download_transfer(
                 info,
                 is_sender,
                 recipients,
+                state_ver,
                 error: Some(err_msg.to_string()),
                 unavailable_reason,
             })

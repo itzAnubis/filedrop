@@ -138,6 +138,13 @@
 </div>
 {% endif %}
 
+<div id="live-drive-contents"
+     hx-get="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}"
+     hx-trigger="every 5s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')], refreshNow"
+     hx-select="#live-drive-contents"
+     hx-target="#live-drive-contents"
+     hx-swap="outerHTML"
+     hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
 <div class="card">
   <h3 style="margin-top:0;">{% if is_rtl %}محتويات المجلد{% else %}Contents{% endif %}</h3>
   {% if folders.is_empty() && files.is_empty() %}
@@ -219,7 +226,7 @@
                 👁 {% if is_rtl %}معاينة{% else %}Preview{% endif %}
               </a>
               {% if can_download %}
-              <a class="btn btn-primary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/download">
+              <a class="btn btn-primary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/download" onclick="setTimeout(() => { const el = document.getElementById('live-drive-contents'); if (el && window.htmx) htmx.trigger(el, 'refreshNow'); }, 800)">
                 {% if is_rtl %}تنزيل{% else %}Download{% endif %}
               </a>
               {% endif %}
@@ -270,6 +277,7 @@
     </table>
   </div>
   {% endif %}
+</div>
 </div>
 
 {% endblock %}

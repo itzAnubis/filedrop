@@ -1284,6 +1284,22 @@ pub fn list_drive_events(
     Ok(out)
 }
 
+/// Returns an O(1) monotonic state version for shared drives (or a specific drive) using indexed event IDs.
+pub fn get_drives_state_version(conn: &Connection, drive_id: Option<&str>) -> i64 {
+    match drive_id {
+        Some(did) => conn
+            .query_row(
+                "SELECT COALESCE(MAX(id), 0) FROM drive_events WHERE drive_id = ?1",
+                params![did],
+                |r| r.get(0),
+            )
+            .unwrap_or(0),
+        None => conn
+            .query_row("SELECT COALESCE(MAX(id), 0) FROM drive_events", [], |r| r.get(0))
+            .unwrap_or(0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

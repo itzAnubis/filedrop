@@ -7,7 +7,13 @@
 {% match flash_err %}
 {% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
 
-<div class="card">
+<div id="live-drives-list" class="card"
+     hx-get="/drives"
+     hx-trigger="every 5s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')], refreshNow"
+     hx-select="#live-drives-list"
+     hx-target="#live-drives-list"
+     hx-swap="outerHTML"
+     hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:1rem;">
     <div>
       <h2 style="margin:0;">{% if is_rtl %}المجلدات المشتركة الآمنة{% else %}Encrypted Shared Drives{% endif %}</h2>

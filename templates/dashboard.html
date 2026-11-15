@@ -84,8 +84,14 @@
     </form>
   </section>
 
-  <!-- Incoming & Sent Drops -->
-  <div>
+  <!-- Incoming & Sent Drops (Conditional 5s Live Poll via X-State-Ver) -->
+  <div id="live-dashboard-tables"
+       hx-get="/"
+       hx-trigger="every 5s [document.visibilityState === 'visible'], refreshNow"
+       hx-select="#live-dashboard-tables"
+       hx-target="#live-dashboard-tables"
+       hx-swap="outerHTML"
+       hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
     <section class="card">
       <h2>{% if is_rtl %}الملفات الواردة{% else %}Incoming Drops{% endif %}</h2>
       {% if inbox.is_empty() %}
