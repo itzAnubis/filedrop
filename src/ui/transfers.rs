@@ -1,7 +1,7 @@
 use super::{render_html, translate_flash, DashboardQuery};
 use crate::{
     api::DownloadRequest,
-    auth::{extract_auth_user, extract_client_ip, is_rtl_request},
+    auth::{extract_auth_user, extract_client_ip, extract_client_mac, is_rtl_request},
     db,
     state::AppState,
     transfer_service::{execute_download, process_multipart_upload, DownloadError, UploadError},
@@ -63,7 +63,12 @@ pub async fn dashboard_page(
     };
 
     let is_rtl = is_rtl_request(&headers);
+    let client_ip = extract_client_ip(&headers, addr);
     let conn = state.db.lock().unwrap();
+    if !headers.contains_key("HX-Request") {
+        let client_mac = extract_client_mac(&headers, &client_ip);
+        let _ = db::record_user_network_info(&conn, user.id, &client_ip, client_mac.as_deref());
+    }
     let state_ver = db::get_transfers_state_version(&conn);
     if let Some(client_ver) = headers.get("X-State-Ver").and_then(|v| v.to_str().ok())
         && client_ver.trim().parse::<i64>().ok() == Some(state_ver)
@@ -71,6 +76,10 @@ pub async fn dashboard_page(
         return StatusCode::NO_CONTENT.into_response();
     }
 
+    let user = db::get_user_by_id(&conn, user.id)
+        .ok()
+        .flatten()
+        .unwrap_or(user);
     let active_users = db::list_active_users(&conn).unwrap_or_default();
     let departments = db::list_departments(&conn).unwrap_or_default();
     let inbox = db::list_recipient_inbox(&conn, user.id, &user.department).unwrap_or_default();
@@ -78,7 +87,7 @@ pub async fn dashboard_page(
 
     render_html(DashboardTemplate {
         is_rtl,
-        client_ip: extract_client_ip(&headers, addr),
+        client_ip,
         current_user: Some(user),
         active_users,
         departments,

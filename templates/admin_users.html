@@ -50,8 +50,12 @@
         </select>
       </div>
       <div class="form-group">
-        <label for="bound_ip">{% if is_rtl %}IP الجهاز المقيد (اختياري){% else %}Bound Workstation IP (optional){% endif %}</label>
-        <input id="bound_ip" name="bound_ip" type="text" placeholder="192.168.1.50">
+        <label for="bound_ip">{% if is_rtl %}IP الجهاز المقيد (اختياري — مثال: 1.55.2.* أو 192.168.1.*){% else %}Bound Workstation IP (optional — e.g. 1.55.2.* or 192.168.1.*){% endif %}</label>
+        <input id="bound_ip" name="bound_ip" type="text" placeholder="1.55.2.* or 192.168.1.50">
+      </div>
+      <div class="form-group">
+        <label for="mac_address">{% if is_rtl %}عنوان MAC للجهاز (اختياري — يُحفظ تلقائياً عند الاتصال){% else %}Workstation MAC Address (optional — auto-saved on connect){% endif %}</label>
+        <input id="mac_address" name="mac_address" type="text" placeholder="AA:BB:CC:DD:EE:FF">
       </div>
       <div class="form-group">
         <label for="password">{% if is_rtl %}كلمة المرور{% else %}Password{% endif %}</label>
@@ -74,7 +78,8 @@
             <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
             <th>{% if is_rtl %}الأقسام{% else %}Departments{% endif %}</th>
             <th>{% if is_rtl %}الدور{% else %}Role{% endif %}</th>
-            <th>IP</th>
+            <th>{% if is_rtl %}IP المحفوظ / المقيد{% else %}Saved / Bound IP{% endif %}</th>
+            <th>MAC</th>
             <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
             <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
           </tr>
@@ -87,7 +92,11 @@
             <td>{{ u.full_name }}</td>
             <td style="font-size:0.84rem;">{{ u.department }}</td>
             <td><span class="badge badge-pin">{{ u.role }}</span></td>
-            <td class="mono">{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}-{% endmatch %}</td>
+            <td class="mono" style="font-size:0.82rem;">
+              {% match u.last_ip %}{% when Some with (lip) %}<strong>{{ lip }}</strong>{% when None %}-{% endmatch %}
+              {% match u.bound_ip %}{% when Some with (bip) %}<br><span class="muted">{% if is_rtl %}مقيد:{% else %}bound:{% endif %} {{ bip }}</span>{% when None %}{% endmatch %}
+            </td>
+            <td class="mono" style="font-size:0.82rem;">{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}-{% endmatch %}</td>
             <td>
               {% if u.is_active %}
               <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
@@ -105,6 +114,7 @@
                 data-depts="{{ u.department }}"
                 data-role="{{ u.role }}"
                 data-ip="{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}{% endmatch %}"
+                data-mac="{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}{% endmatch %}"
                 onclick="openEditUser(this)">
                 {% if is_rtl %}تعديل{% else %}Edit{% endif %}
               </button>
@@ -154,7 +164,11 @@
       </div>
       <div class="form-group">
         <label for="edit_bound_ip">{% if is_rtl %}IP الجهاز المقيد (اختياري){% else %}Bound Workstation IP (optional){% endif %}</label>
-        <input id="edit_bound_ip" name="bound_ip" type="text" placeholder="192.168.1.50">
+        <input id="edit_bound_ip" name="bound_ip" type="text" placeholder="1.55.2.* or 192.168.1.50">
+      </div>
+      <div class="form-group">
+        <label for="edit_mac_address">{% if is_rtl %}عنوان MAC للجهاز (اختياري){% else %}Workstation MAC Address (optional){% endif %}</label>
+        <input id="edit_mac_address" name="mac_address" type="text" placeholder="AA:BB:CC:DD:EE:FF">
       </div>
       <div class="form-group">
         <label for="edit_new_password">{% if is_rtl %}كلمة مرور جديدة (اتركها فارغة للإبقاء على الحالية){% else %}Reset Password (leave blank to keep current){% endif %}</label>
@@ -208,6 +222,7 @@ function openEditUser(btn) {
   const deptsRaw = btn.dataset.depts || '';
   const role = btn.dataset.role || 'user';
   const ip = btn.dataset.ip || '';
+  const mac = btn.dataset.mac || '';
 
   const userDepts = deptsRaw.split(/[,،]/).map(s => s.trim().toLowerCase()).filter(Boolean);
 
@@ -216,6 +231,7 @@ function openEditUser(btn) {
   document.getElementById('edit_full_name').value = fullName;
   document.getElementById('edit_role').value = role;
   document.getElementById('edit_bound_ip').value = ip;
+  document.getElementById('edit_mac_address').value = mac;
   document.getElementById('edit_new_password').value = '';
   document.getElementById('edit_new_department').value = '';
 

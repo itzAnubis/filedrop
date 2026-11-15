@@ -1,6 +1,9 @@
 use super::{render_html, translate_flash, DashboardQuery};
 use crate::{
-    auth::{extract_auth_user, extract_client_ip, is_rtl_request},
+    auth::{
+        extract_auth_user, extract_client_ip, extract_client_mac, is_rtl_request,
+        normalize_mac_address,
+    },
     crypto, db,
     state::AppState,
 };
@@ -32,6 +35,8 @@ pub struct CreateUserForm {
     pub role: String,
     #[serde(default)]
     pub bound_ip: String,
+    #[serde(default)]
+    pub mac_address: String,
     pub password: String,
 }
 
@@ -45,6 +50,8 @@ pub struct UpdateUserForm {
     pub role: String,
     #[serde(default)]
     pub bound_ip: String,
+    #[serde(default)]
+    pub mac_address: String,
     #[serde(default)]
     pub new_password: String,
 }
@@ -171,13 +178,16 @@ pub async fn admin_users_page(
     }
 
     let is_rtl = is_rtl_request(&headers);
+    let client_ip = extract_client_ip(&headers, addr);
+    let client_mac = extract_client_mac(&headers, &client_ip);
     let conn = state.db.lock().unwrap();
+    let _ = db::record_user_network_info(&conn, user.id, &client_ip, client_mac.as_deref());
     let users = db::list_users(&conn).unwrap_or_default();
     let departments = db::list_departments(&conn).unwrap_or_default();
 
     render_html(AdminUsersTemplate {
         is_rtl,
-        client_ip: extract_client_ip(&headers, addr),
+        client_ip,
         current_user: Some(user),
         users,
         departments,
@@ -213,6 +223,8 @@ pub async fn admin_create_user(
         Some(form.bound_ip.trim())
     };
 
+    let mac_address = normalize_mac_address(&form.mac_address);
+
     let combined_depts = format!("{},{},{}", form.departments, form.department, form.new_department);
     let resolved_dept = db::normalize_departments(&combined_depts);
 
@@ -221,13 +233,14 @@ pub async fn admin_create_user(
     }
 
     let conn = state.db.lock().unwrap();
-    match db::create_user(
+    match db::create_user_with_mac(
         &conn,
         form.username.trim(),
         form.full_name.trim(),
         &resolved_dept,
         role,
         bound_ip,
+        mac_address.as_deref(),
         &pw_hash,
     ) {
         Ok(_) => Redirect::to("/admin/users?ok=user_created").into_response(),
@@ -280,13 +293,21 @@ pub async fn admin_update_user(
     };
 
     let conn = state.db.lock().unwrap();
-    match db::update_user(
+    let mac_address = normalize_mac_address(&form.mac_address).or_else(|| {
+        db::get_user_by_id(&conn, target_id)
+            .ok()
+            .flatten()
+            .and_then(|u| u.mac_address)
+    });
+
+    match db::update_user_with_mac(
         &conn,
         target_id,
         full_name,
         &resolved_dept,
         role,
         bound_ip,
+        mac_address.as_deref(),
         new_pw_hash.as_deref(),
     ) {
         Ok(true) => Redirect::to("/admin/users?ok=user_updated").into_response(),

@@ -496,13 +496,14 @@ mod tests {
         // Verify update_user + password reset via DB
         let u = db::get_user_by_username(&conn, "super").unwrap().unwrap();
         let h_new = crypto::hash_pin("NewPass999").unwrap();
-        assert!(db::update_user(
+        assert!(db::update_user_with_mac(
             &conn,
             u.id,
             "Super Admin Updated",
             "Finance, Operations",
             "admin",
             Some("10.0.0.5"),
+            Some("AA:BB:CC:DD:EE:FF"),
             Some(&h_new)
         )
         .unwrap());
@@ -511,6 +512,7 @@ mod tests {
         assert_eq!(updated.full_name, "Super Admin Updated");
         assert_eq!(updated.department, "Finance, Operations");
         assert_eq!(updated.bound_ip.as_deref(), Some("10.0.0.5"));
+        assert_eq!(updated.mac_address.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
         assert!(crypto::verify_pin("NewPass999", &updated.password_hash));
         assert!(!crypto::verify_pin("AdminPass1", &updated.password_hash));
 
@@ -2049,6 +2051,151 @@ mod tests {
         )
         .unwrap();
         assert!(drv_html.contains("LiveSubfolder"));
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_preferred_lan_ip_1_55_2_or_192_168_1_and_mac_saving() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+
+        // 1. Test preferred IP selection: 1.55.2.* is prioritized first, 192.168.1.* second
+        assert_eq!(
+            auth::select_preferred_ip(["10.0.0.1", "192.168.1.45", "1.55.2.99"]).as_deref(),
+            Some("1.55.2.99")
+        );
+        assert_eq!(
+            auth::select_preferred_ip(["10.0.0.1", "192.168.1.45", "172.16.0.5"]).as_deref(),
+            Some("192.168.1.45")
+        );
+        assert_eq!(
+            auth::normalize_mac_address("aa-bb-cc-dd-ee-01").as_deref(),
+            Some("AA:BB:CC:DD:EE:01")
+        );
+
+        // 2. Create user restricted to 1.55.2.*, 192.168.1.* wildcard bound_ip
+        let h_pw = crypto::hash_pin("lanpass123").unwrap();
+        let lan_uid = {
+            let conn = state.db.lock().unwrap();
+            db::create_user(
+                &conn,
+                "lan_operator",
+                "LAN Operator",
+                "IT_Systems",
+                "user",
+                Some("1.55.2.*, 192.168.1.*"),
+                &h_pw,
+            )
+            .unwrap()
+        };
+
+        // Login from 10.0.0.50 (outside 1.55.2.* and 192.168.1.*) -> blocked
+        let bad_login = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/login")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([10, 0, 0, 50], 5000))))
+                    .body(Body::from("username=lan_operator&password=lanpass123"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(bad_login.headers().get(header::SET_COOKIE).is_none());
+
+        // Login with X-Forwarded-For containing "10.0.0.1, 192.168.1.77" and MAC "aa-11-22-33-44-55"
+        let ok_login_192 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/login")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .header("X-Forwarded-For", "10.0.0.1, 192.168.1.77")
+                    .header("X-Client-Mac", "aa-11-22-33-44-55")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("username=lan_operator&password=lanpass123"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_login_192.status(), StatusCode::SEE_OTHER);
+        assert!(ok_login_192.headers().get(header::SET_COOKIE).is_some());
+
+        {
+            let conn = state.db.lock().unwrap();
+            let u = db::get_user_by_id(&conn, lan_uid).unwrap().unwrap();
+            assert_eq!(u.last_ip.as_deref(), Some("192.168.1.77"));
+            assert_eq!(u.mac_address.as_deref(), Some("AA:11:22:33:44:55"));
+        }
+
+        // Subsequent request from 127.0.0.1 does NOT overwrite the saved 192.168.1.77 IP!
+        let dash_loopback = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .header("X-User-Id", lan_uid.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dash_loopback.status(), StatusCode::OK);
+        {
+            let conn = state.db.lock().unwrap();
+            let u = db::get_user_by_id(&conn, lan_uid).unwrap().unwrap();
+            assert_eq!(u.last_ip.as_deref(), Some("192.168.1.77"));
+            assert_eq!(u.mac_address.as_deref(), Some("AA:11:22:33:44:55"));
+        }
+
+        // Uploading from 1.55.2.33 updates last_ip to 1.55.2.33 and records sender_mac + audit actor_mac
+        let boundary = "----LanMacBoundary77";
+        let mp = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nlink_only\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"expires_in_hours\"\r\n\r\n24\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"lan_test.txt\"\r\nContent-Type: text/plain\r\n\r\nlan-mac-content\r\n\
+             --{b}--\r\n",
+            b = boundary
+        );
+        let up_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", lan_uid.to_string())
+                    .header("X-Client-Mac", "bb:22:33:44:55:66")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([1, 55, 2, 33], 5000))))
+                    .body(Body::from(mp))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_res.status(), StatusCode::CREATED);
+        let up_bytes = axum::body::to_bytes(up_res.into_body(), usize::MAX).await.unwrap();
+        let up_json: serde_json::Value = serde_json::from_slice(&up_bytes).unwrap();
+        let tid = up_json["id"].as_str().unwrap();
+
+        {
+            let conn = state.db.lock().unwrap();
+            let u = db::get_user_by_id(&conn, lan_uid).unwrap().unwrap();
+            assert_eq!(u.last_ip.as_deref(), Some("1.55.2.33"));
+            assert_eq!(u.mac_address.as_deref(), Some("BB:22:33:44:55:66"));
+
+            let gate = db::get_transfer_gate_info(&conn, tid).unwrap().unwrap();
+            assert_eq!(gate.sender_ip, "1.55.2.33");
+            assert_eq!(gate.sender_mac.as_deref(), Some("BB:22:33:44:55:66"));
+
+            let logs = db::list_audit_logs(&conn, 10).unwrap();
+            let latest = logs.iter().find(|l| l.transfer_id == tid).unwrap();
+            assert_eq!(latest.actor_ip, "1.55.2.33");
+            assert_eq!(latest.actor_mac.as_deref(), Some("BB:22:33:44:55:66"));
+        }
 
         let _ = fs::remove_dir_all(temp_dir);
     }

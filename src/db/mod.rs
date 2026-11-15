@@ -23,9 +23,9 @@ pub use transfers::{
     NewTransfer, RecipientActivity, TopSenderStat, TransferGateInfo, TransferSummary,
 };
 pub use users::{
-    count_users, create_user, get_user_by_id, get_user_by_username, list_active_users,
-    list_departments, list_users, normalize_departments, parse_departments, set_user_active,
-    update_user, UserRecord,
+    count_users, create_user, create_user_with_mac, get_user_by_id, get_user_by_username,
+    list_active_users, list_departments, list_users, normalize_departments, parse_departments,
+    record_user_network_info, set_user_active, update_user_with_mac, UserRecord,
 };
 
 use rusqlite::{Connection, Result};
@@ -60,6 +60,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             department      TEXT NOT NULL,
             role            TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'officer', 'admin')),
             bound_ip        TEXT,
+            last_ip         TEXT,
+            mac_address     TEXT,
             password_hash   TEXT NOT NULL,
             is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
             created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -69,6 +71,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             id                  TEXT PRIMARY KEY,
             sender_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
             sender_ip           TEXT NOT NULL,
+            sender_mac          TEXT,
             original_filename   TEXT NOT NULL,
             mime_type           TEXT NOT NULL,
             file_size_bytes     INTEGER NOT NULL CHECK (file_size_bytes > 0),
@@ -109,6 +112,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             transfer_id     TEXT NOT NULL,
             actor_user_id   INTEGER,
             actor_ip        TEXT NOT NULL,
+            actor_mac       TEXT,
             action          TEXT NOT NULL CHECK (action IN (
                 'UPLOAD', 'VIEW', 'DOWNLOAD_OK', 'DOWNLOAD_FAIL_PW',
                 'LOCKED_BRUTE_FORCE', 'ARCHIVED_FOR_RECIPIENT', 'REVOKED',
@@ -167,6 +171,13 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN note TEXT", []);
     let _ = conn.execute(
         "ALTER TABLE transfers ADD COLUMN recipient_downloads INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute("ALTER TABLE users ADD COLUMN last_ip TEXT", []);
+    let _ = conn.execute("ALTER TABLE users ADD COLUMN mac_address TEXT", []);
+    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN sender_mac TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE transfer_audit_logs ADD COLUMN actor_mac TEXT",
         [],
     );
 

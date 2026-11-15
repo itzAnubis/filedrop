@@ -68,6 +68,8 @@ pub struct TransferGateInfo {
     pub id: String,
     pub sender_id: i64,
     pub sender_name: String,
+    pub sender_ip: String,
+    pub sender_mac: Option<String>,
     pub original_filename: String,
     pub mime_type: String,
     pub file_size_bytes: i64,
@@ -165,17 +167,28 @@ pub struct NewTransfer<'a> {
 
 /// Creates a transfer record, attaches explicit recipients (if any), and logs the UPLOAD event.
 pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
+    let sender_mac = crate::auth::resolve_mac_for_ip(input.sender_ip).or_else(|| {
+        conn.query_row(
+            "SELECT mac_address FROM users WHERE id = ?1",
+            params![input.sender_id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
+    });
+
     conn.execute(
         "INSERT INTO transfers (
-            id, sender_id, sender_ip, original_filename, mime_type,
+            id, sender_id, sender_ip, sender_mac, original_filename, mime_type,
             file_size_bytes, stored_blob_name, sha256_hash, nonce_hex,
             is_sanitized, visibility_mode, target_department, pin_hash,
             max_downloads, note, expires_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             input.id,
             input.sender_id,
             input.sender_ip,
+            sender_mac,
             input.original_filename,
             input.mime_type,
             input.file_size_bytes,
@@ -364,7 +377,8 @@ pub fn get_transfer_gate_info(
 ) -> Result<Option<TransferGateInfo>> {
     sync_archived_transfers(conn)?;
     let mut stmt = conn.prepare(
-        "SELECT t.id, t.sender_id, u.full_name, t.original_filename, t.mime_type,
+        "SELECT t.id, t.sender_id, u.full_name, t.sender_ip, COALESCE(t.sender_mac, u.mac_address),
+                t.original_filename, t.mime_type,
                 t.file_size_bytes, t.sha256_hash, t.note, t.visibility_mode, t.target_department,
                 (t.pin_hash IS NOT NULL) AS has_pin, t.is_locked,
                 t.download_count, t.max_downloads, t.expires_at,
@@ -378,21 +392,23 @@ pub fn get_transfer_gate_info(
             id: r.get(0)?,
             sender_id: r.get(1)?,
             sender_name: r.get(2)?,
-            original_filename: r.get(3)?,
-            mime_type: r.get(4)?,
-            file_size_bytes: r.get(5)?,
-            sha256_hash: r.get(6)?,
-            note: r.get(7)?,
-            visibility_mode: r.get(8)?,
-            target_department: r.get(9)?,
-            has_pin: r.get::<_, i64>(10)? == 1,
-            is_locked: r.get::<_, i64>(11)? == 1,
-            download_count: r.get(12)?,
-            max_downloads: r.get(13)?,
-            expires_at: r.get(14)?,
-            archived_at: r.get(15)?,
-            revoked_at: r.get(16)?,
-            deleted_at: r.get(17)?,
+            sender_ip: r.get(3)?,
+            sender_mac: r.get(4)?,
+            original_filename: r.get(5)?,
+            mime_type: r.get(6)?,
+            file_size_bytes: r.get(7)?,
+            sha256_hash: r.get(8)?,
+            note: r.get(9)?,
+            visibility_mode: r.get(10)?,
+            target_department: r.get(11)?,
+            has_pin: r.get::<_, i64>(12)? == 1,
+            is_locked: r.get::<_, i64>(13)? == 1,
+            download_count: r.get(14)?,
+            max_downloads: r.get(15)?,
+            expires_at: r.get(16)?,
+            archived_at: r.get(17)?,
+            revoked_at: r.get(18)?,
+            deleted_at: r.get(19)?,
         })
     })?;
     match rows.next() {

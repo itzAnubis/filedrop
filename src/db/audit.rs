@@ -9,6 +9,7 @@ pub struct AuditLogEntry {
     pub actor_user_id: Option<i64>,
     pub actor_username: Option<String>,
     pub actor_ip: String,
+    pub actor_mac: Option<String>,
     pub action: String,
     pub details: String,
     pub prev_hash: String,
@@ -25,6 +26,22 @@ pub fn log_audit_event(
     action: &str,
     details: &str,
 ) -> Result<String> {
+    let resolved_mac = crate::auth::resolve_mac_for_ip(actor_ip).or_else(|| {
+        actor_user_id.and_then(|uid| {
+            conn.query_row(
+                "SELECT mac_address FROM users WHERE id = ?1",
+                params![uid],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+        })
+    });
+
+    if let Some(uid) = actor_user_id {
+        let _ = crate::db::record_user_network_info(conn, uid, actor_ip, resolved_mac.as_deref());
+    }
+
     let prev_hash: String = conn
         .query_row(
             "SELECT row_hash FROM transfer_audit_logs ORDER BY id DESC LIMIT 1",
@@ -50,12 +67,13 @@ pub fn log_audit_event(
 
     conn.execute(
         "INSERT INTO transfer_audit_logs
-         (transfer_id, actor_user_id, actor_ip, action, details, prev_hash, row_hash, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+         (transfer_id, actor_user_id, actor_ip, actor_mac, action, details, prev_hash, row_hash, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             transfer_id,
             actor_user_id,
             actor_ip,
+            resolved_mac,
             action,
             details,
             prev_hash,
@@ -139,7 +157,7 @@ pub fn verify_audit_chain(conn: &Connection) -> Result<std::result::Result<usize
 pub fn list_audit_logs(conn: &Connection, limit: i64) -> Result<Vec<AuditLogEntry>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.transfer_id, a.actor_user_id, u.username, a.actor_ip,
-                a.action, a.details, a.prev_hash, a.row_hash, a.created_at
+                COALESCE(a.actor_mac, u.mac_address), a.action, a.details, a.prev_hash, a.row_hash, a.created_at
          FROM transfer_audit_logs a
          LEFT JOIN users u ON u.id = a.actor_user_id
          ORDER BY a.id DESC
@@ -152,11 +170,12 @@ pub fn list_audit_logs(conn: &Connection, limit: i64) -> Result<Vec<AuditLogEntr
             actor_user_id: r.get(2)?,
             actor_username: r.get(3)?,
             actor_ip: r.get(4)?,
-            action: r.get(5)?,
-            details: r.get(6)?,
-            prev_hash: r.get(7)?,
-            row_hash: r.get(8)?,
-            created_at: r.get(9)?,
+            actor_mac: r.get(5)?,
+            action: r.get(6)?,
+            details: r.get(7)?,
+            prev_hash: r.get(8)?,
+            row_hash: r.get(9)?,
+            created_at: r.get(10)?,
         })
     })?;
     rows.collect()

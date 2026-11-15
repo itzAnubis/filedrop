@@ -21,7 +21,10 @@
   <div style="margin-bottom:1.25rem;">
     <p><strong>{% if is_rtl %}رابط المشاركة القصير:{% else %}Short Share Link:{% endif %}</strong> <span class="short-link-box">/d/{{ info.id }}</span></p>
     <p><strong>{% if is_rtl %}اسم الملف:{% else %}Filename:{% endif %}</strong> {{ info.original_filename }}</p>
-    <p><strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}</p>
+    <p>
+      <strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}
+      <span class="muted mono" style="font-size:0.84rem;">({{ info.sender_ip }}{% match info.sender_mac %}{% when Some with (mac) %} / {{ mac }}{% when None %}{% endmatch %})</span>
+    </p>
     <p>
       <strong>{% if is_rtl %}نطاق الصلاحية:{% else %}Visibility Scope:{% endif %}</strong>
       {% if info.visibility_mode == "specific_users" %}

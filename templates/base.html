@@ -45,6 +45,10 @@
 
       {% match current_user %}
       {% when Some with (u) %}
+      {% match u.mac_address %}
+      {% when Some with (mac) %}
+      <span class="pill mono">MAC: {{ mac }}</span>
+      {% when None %}{% endmatch %}
       <span class="pill">{{ u.full_name }} ({{ u.department }})</span>
       <form method="post" action="/logout" style="margin:0;">
         <button type="submit" class="btn btn-secondary btn-sm">

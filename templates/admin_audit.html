@@ -39,7 +39,7 @@
           <th>{% if is_rtl %}الوقت{% else %}Timestamp{% endif %}</th>
           <th>{% if is_rtl %}الإجراء{% else %}Action{% endif %}</th>
           <th>{% if is_rtl %}المستخدم{% else %}Actor{% endif %}</th>
-          <th>IP</th>
+          <th>IP / MAC</th>
           <th>{% if is_rtl %}الملف / المعرف{% else %}Transfer ID{% endif %}</th>
           <th>{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</th>
           <th>{% if is_rtl %}تجزئة السجل{% else %}Row Hash{% endif %}</th>
@@ -52,7 +52,11 @@
           <td class="mono">{{ log.created_at }}</td>
           <td><span class="badge badge-pin">{{ log.action }}</span></td>
           <td class="mono">{% match log.actor_username %}{% when Some with (name) %}{{ name }}{% when None %}{% if is_rtl %}النظام{% else %}SYSTEM{% endif %}{% endmatch %}</td>
-          <td class="mono">{{ log.actor_ip }}</td>
+          <td class="mono">
+            {{ log.actor_ip }}
+            {% match log.actor_mac %}
+            {% when Some with (mac) %}<br><span class="muted" style="font-size:0.78rem;">{{ mac }}</span>{% when None %}{% endmatch %}
+          </td>
           <td class="mono">{{ log.transfer_id }}</td>
           <td>{{ log.details }}</td>
           <td class="mono" title="{{ log.row_hash }}">{{ log.row_hash|truncate(12) }}</td>
