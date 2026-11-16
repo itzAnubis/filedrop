@@ -4,12 +4,27 @@ This guide explains how to deploy `filedrop.exe` on a host Windows PC or Windows
 
 ---
 
-## 1. Prepare the Deployment Folder
+## 1. Prepare the Deployment Folder (Pure IP / No Caddy)
 
-On the host PC, create a deployment folder (for example `C:\FileDrop\` or use `d:\projects\filesystem\filedrop\dist\`) and place these files inside it:
+On the host PC, create a deployment folder (for example `C:\filedrop\`) and place these files inside it (all available in `dist\`):
 - `filedrop.exe` (from `target\release\filedrop.exe`)
-- `deploy\install-service.ps1`
-- `deploy\Caddyfile` *(only needed if using Caddy HTTPS)*
+- `.env` (port, host, upload limit, DB/blob paths — see `.env.example`)
+- `master.key` *(generated on first setup via `install-service.ps1`, or generated as a 64-char hex string)*
+- `start-filedrop.bat` *(starts `filedrop.exe` hidden in the background and writes `filedrop.log` / `filedrop.err.log`)*
+- `stop-filedrop.bat` *(cleanly stops the background process)*
+- `install-service.ps1` *(optional: generates `master.key`, opens Windows Firewall, or installs as an NSSM service)*
+- `Caddyfile` & `caddy.exe` *(only needed if using Caddy HTTPS — skip for pure IP LAN access)*
+
+### `.env` Configuration
+Edit `.env` next to `filedrop.exe` to customize settings without recompiling:
+```env
+FILEDROP_HOST=0.0.0.0
+FILEDROP_PORT=8082
+FILEDROP_DB_PATH=storage/filedrop.db
+FILEDROP_BLOB_DIR=storage/blobs
+FILEDROP_MAX_UPLOAD_MB=250
+FILEDROP_REAPER_INTERVAL_SECS=60
+```
 
 ---
 
@@ -35,15 +50,21 @@ On the host PC, create a deployment folder (for example `C:\FileDrop\` or use `d
 
 ## 3. Start FileDrop
 
-### Option A: Manual Start (Direct LAN HTTP)
-Run `start-filedrop.ps1` (or set the environment variables and run `filedrop.exe`):
+### Option A: Background `.bat` Launcher (Recommended for Pure IP Deployment)
+Double-click `start-filedrop.bat` (or run it from CMD/Task Scheduler):
+- Automatically stops any previous `filedrop.exe` instance.
+- Loads `master.key` into `FILEDROP_MASTER_KEY`.
+- Starts `filedrop.exe` hidden in the background (`filedrop.log` / `filedrop.err.log`).
+
+To stop it later, double-click `stop-filedrop.bat`.
+
+### Option B: Foreground PowerShell Start
+Run `start-filedrop.ps1`:
 ```powershell
-$env:FILEDROP_MASTER_KEY = (Get-Content ".\master.key" -Raw).Trim()
-$env:FILEDROP_BIND = "0.0.0.0:8082"
-.\filedrop.exe
+.\start-filedrop.ps1
 ```
 
-### Option B: Auto-Start Windows Service on Boot (Recommended for Servers)
+### Option C: Auto-Start Windows Service on Boot (NSSM)
 1. Download **NSSM** (`nssm.exe`) and place it in `C:\Windows\System32\` or in your deployment folder.
 2. Run in **PowerShell as Administrator**:
    ```powershell
@@ -72,5 +93,13 @@ $env:FILEDROP_BIND = "0.0.0.0:8082"
 2. Go to **Users** (`/admin/users`) and create real accounts for your team, then disable or replace default accounts (`ahmed`, `youssef`).
 3. Keep regular backups of:
    - `master.key`
+   - `.env`
    - `storage\filedrop.db`
    - `storage\blobs\`
+
+---
+
+## 6. Network Identity & Live UI Updates
+
+- **LAN IP & MAC Tracking:** FileDrop prioritizes `1.55.2.*` (first) and `192.168.1.*` (second) client IPs and resolves/saves each workstation's **MAC address** (`users.mac_address`, `transfers.sender_mac`, `transfer_audit_logs.actor_mac`). Wildcard IP restrictions such as `1.55.2.*, 192.168.1.*` are supported in `/admin/users`.
+- **Live UI Refresh:** Dashboard, Drop Gate (`/d/{id}`), Shared Drives (`/drives`), and Folder views poll every 5 seconds using an `O(1)` `X-State-Ver` check (`204 No Content` when nothing changed).

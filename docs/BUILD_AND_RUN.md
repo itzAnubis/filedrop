@@ -4,11 +4,12 @@ Follow these steps whenever you modify any Rust code (`src/*.rs`), HTML template
 
 ---
 
-## 1. Run Tests
+## 1. Run Lints & Tests
 
-Verify all unit and integration tests pass before building:
+Verify Clippy and all unit/integration tests pass before building:
 ```powershell
 cd d:\projects\filesystem\filedrop
+cargo clippy -- -D warnings
 cargo test
 ```
 
@@ -27,8 +28,9 @@ Output binary: `target\release\filedrop.exe`.
 ## 3. Stop the Running App
 
 Before overwriting `dist\filedrop.exe`, stop the currently running instance:
+- **Using the batch script:** Double-click `dist\stop-filedrop.bat` (or `C:\filedrop\stop-filedrop.bat`).
 - **If running in a terminal:** Press `Ctrl + C`.
-- **If running in the background:**
+- **If running in PowerShell:**
   ```powershell
   Get-Process filedrop -ErrorAction SilentlyContinue | Stop-Process -Force
   ```
@@ -51,7 +53,11 @@ Copy-Item "d:\projects\filesystem\filedrop\target\release\filedrop.exe" "d:\proj
 
 ## 5. Start the App Again
 
-- **Direct start (LAN HTTP on port 8082):**
+- **Background `.bat` start (LAN HTTP via `.env`):**
+  ```cmd
+  .\dist\start-filedrop.bat
+  ```
+- **Foreground PowerShell start:**
   ```powershell
   powershell -ExecutionPolicy Bypass -File "d:\projects\filesystem\filedrop\dist\start-filedrop.ps1"
   ```
