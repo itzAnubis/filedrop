@@ -17,15 +17,29 @@
 <div class="grid-2">
   <!-- Upload Drop Form -->
   <section class="card">
-    <h2>{% if is_rtl %}إرسال ملف مشفّر جديد{% else %}Send Encrypted File{% endif %}</h2>
+    <div class="card-navy-header">
+      <div>
+        <h2>{% if is_rtl %}إرسال ملف مشفّر جديد{% else %}Send Encrypted File{% endif %}</h2>
+        <div class="card-navy-sub">
+          {% if is_rtl %}الفيديوهات بدون حد للحجم — .exe يُوضع في الحجر الأمني المشفّر{% else %}Videos: unlimited size — .exe files are encrypted &amp; quarantined{% endif %}
+        </div>
+      </div>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.9;flex-shrink:0;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+    </div>
     <form method="post" action="/upload" enctype="multipart/form-data">
       <div class="form-group">
-        <label for="file">{% if is_rtl %}اختر الملف (الفيديوهات بدون حد للحجم — .exe يُوضع في الحجر الأمني المشفّر){% else %}Select File (Videos: unlimited size — .exe files are encrypted &amp; quarantined){% endif %}</label>
+        <label for="file">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>{% if is_rtl %}اختر الملف{% else %}Select File{% endif %}</span>
+        </label>
         <input id="file" name="file" type="file" required>
       </div>
 
       <div class="form-group">
-        <label for="visibility_mode">{% if is_rtl %}نطاق الصلاحية{% else %}Visibility Mode{% endif %}</label>
+        <label for="visibility_mode">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>{% if is_rtl %}نطاق الصلاحية{% else %}Visibility Mode{% endif %}</span>
+        </label>
         <select id="visibility_mode" name="visibility_mode" onchange="toggleVisibilityFields(this.value)">
           <option value="specific_users">{% if is_rtl %}مستخدمون محددون{% else %}Specific Users{% endif %}</option>
           <option value="department">{% if is_rtl %}قسم كامل{% else %}Department{% endif %}</option>
@@ -34,7 +48,10 @@
       </div>
 
       <div class="form-group" id="recipients-group">
-        <label>{% if is_rtl %}المستلمون المصرح لهم{% else %}Allowed Recipients{% endif %}</label>
+        <label>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>{% if is_rtl %}المستلمون المصرح لهم{% else %}Allowed Recipients{% endif %}</span>
+        </label>
         <div class="checkbox-list">
           {% for u in active_users %}
           <label class="checkbox-item">
@@ -58,28 +75,41 @@
       </div>
 
       <div class="form-group">
-        <label for="pin">{% if is_rtl %}رمز PIN اختياري{% else %}Optional PIN{% endif %}</label>
+        <label for="pin">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>{% if is_rtl %}رمز PIN اختياري{% else %}Optional PIN{% endif %}</span>
+        </label>
         <input id="pin" name="pin" type="password" placeholder="{% if is_rtl %}اتركه فارغاً بدون رمز{% else %}Leave blank for no PIN{% endif %}">
       </div>
 
       <div class="form-group">
-        <label for="note">{% if is_rtl %}ملاحظة للمستلم (اختياري){% else %}Optional Note for Recipient{% endif %}</label>
+        <label for="note">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>{% if is_rtl %}ملاحظة للمستلم (اختياري){% else %}Optional Note for Recipient{% endif %}</span>
+        </label>
         <input id="note" name="note" type="text" maxlength="250" placeholder="{% if is_rtl %}مثال: برجاء المراجعة اليوم{% else %}e.g. Please review today{% endif %}">
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
         <div class="form-group">
-          <label for="expires_in_hours">{% if is_rtl %}الصلاحية (ساعات){% else %}Expires (hours){% endif %}</label>
+          <label for="expires_in_hours">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>{% if is_rtl %}الصلاحية (ساعات){% else %}Expires (hours){% endif %}</span>
+          </label>
           <input id="expires_in_hours" name="expires_in_hours" type="number" min="1" max="720" value="24">
         </div>
         <div class="form-group">
-          <label for="max_downloads">{% if is_rtl %}أقصى عدد تنزيلات{% else %}Max Downloads{% endif %}</label>
+          <label for="max_downloads">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>{% if is_rtl %}أقصى عدد تنزيلات{% else %}Max Downloads{% endif %}</span>
+          </label>
           <input id="max_downloads" name="max_downloads" type="number" min="1" placeholder="{% if is_rtl %}غير محدود{% else %}Unlimited{% endif %}">
         </div>
       </div>
 
-      <button type="submit" class="btn" style="width:100%;">
-        {% if is_rtl %}تشفير وإرسال{% else %}Encrypt &amp; Upload{% endif %}
+      <button type="submit" class="btn" style="width:100%;padding:0.65rem 1rem;font-size:0.95rem;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        <span>{% if is_rtl %}تشفير وإرسال{% else %}Encrypt &amp; Upload{% endif %}</span>
       </button>
     </form>
   </section>
@@ -92,10 +122,25 @@
        hx-target="#live-dashboard-tables"
        hx-swap="outerHTML"
        hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
-    <section class="card">
-      <h2>{% if is_rtl %}الملفات الواردة{% else %}Incoming Drops{% endif %}</h2>
+    <section class="card card-accent-blue">
+      <div class="card-header-flex">
+        <div class="card-header-title">
+          <span class="icon-badge-blue" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </span>
+          <span>{% if is_rtl %}الملفات الواردة{% else %}Incoming Drops{% endif %}</span>
+        </div>
+      </div>
       {% if inbox.is_empty() %}
-      <p class="muted">{% if is_rtl %}لا توجد ملفات واردة نشطة حالياً.{% else %}No active incoming drops.{% endif %}</p>
+      <div class="empty-state-row">
+        <p class="muted" style="margin:0;">{% if is_rtl %}لا توجد ملفات واردة نشطة حالياً.{% else %}No active incoming drops.{% endif %}</p>
+        <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
+          <ellipse cx="48" cy="44" rx="40" ry="26" fill="#eff6ff"/>
+          <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#0b6bcb"/>
+          <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#2589eb"/>
+          <path d="M48 39v14m0 0-5-5m5 5 5-5" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
       {% else %}
       <div class="table-wrap">
         <table>
@@ -143,10 +188,25 @@
       {% endif %}
     </section>
 
-    <section class="card">
-      <h2>{% if is_rtl %}الملفات المرسلة (الخزنة){% else %}Sent Drops (Vault){% endif %}</h2>
+    <section class="card card-accent-mint">
+      <div class="card-header-flex">
+        <div class="card-header-title">
+          <span class="icon-badge-mint" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </span>
+          <span>{% if is_rtl %}الملفات المرسلة (الخزنة){% else %}Sent Drops (Vault){% endif %}</span>
+        </div>
+      </div>
       {% if sent.is_empty() %}
-      <p class="muted">{% if is_rtl %}لم ترسل أي ملفات بعد.{% else %}You haven't sent any files yet.{% endif %}</p>
+      <div class="empty-state-row">
+        <p class="muted" style="margin:0;">{% if is_rtl %}لم ترسل أي ملفات بعد.{% else %}You haven't sent any files yet.{% endif %}</p>
+        <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
+          <ellipse cx="48" cy="44" rx="40" ry="26" fill="#ecfdf5"/>
+          <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#059669"/>
+          <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#34d399"/>
+          <path d="M48 53V39m0 0-5 5m5-5 5 5" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
       {% else %}
       <div class="table-wrap">
         <table>
