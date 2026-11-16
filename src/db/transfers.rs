@@ -13,6 +13,9 @@ pub struct TransferSummary {
     pub visibility_mode: String,
     pub target_department: Option<String>,
     pub is_sanitized: bool,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: String,
     pub has_pin: bool,
     pub download_count: i64,
     pub max_downloads: Option<i64>,
@@ -75,6 +78,9 @@ pub struct TransferGateInfo {
     pub file_size_bytes: i64,
     pub sha256_hash: String,
     pub note: Option<String>,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: String,
     pub visibility_mode: String,
     pub target_department: Option<String>,
     pub has_pin: bool,
@@ -156,6 +162,9 @@ pub struct NewTransfer<'a> {
     pub sha256_hash: &'a str,
     pub nonce_hex: &'a str,
     pub is_sanitized: bool,
+    pub is_quarantined: bool,
+    pub security_status: &'a str,
+    pub security_flags: &'a str,
     pub visibility_mode: &'a str,
     pub target_department: Option<&'a str>,
     pub pin_hash: Option<&'a str>,
@@ -181,9 +190,10 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
         "INSERT INTO transfers (
             id, sender_id, sender_ip, sender_mac, original_filename, mime_type,
             file_size_bytes, stored_blob_name, sha256_hash, nonce_hex,
-            is_sanitized, visibility_mode, target_department, pin_hash,
+            is_sanitized, is_quarantined, security_status, security_flags,
+            visibility_mode, target_department, pin_hash,
             max_downloads, note, expires_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             input.id,
             input.sender_id,
@@ -196,6 +206,9 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
             input.sha256_hash,
             input.nonce_hex,
             if input.is_sanitized { 1 } else { 0 },
+            if input.is_quarantined { 1 } else { 0 },
+            input.security_status,
+            input.security_flags,
             input.visibility_mode,
             input.target_department,
             input.pin_hash,
@@ -212,6 +225,11 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
         )?;
     }
 
+    let sec_note = if input.security_flags.is_empty() {
+        String::new()
+    } else {
+        format!(" [{} : {}]", input.security_status, input.security_flags)
+    };
     log_audit_event(
         conn,
         input.id,
@@ -219,8 +237,8 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
         input.sender_ip,
         "UPLOAD",
         &format!(
-            "Uploaded '{}' ({} bytes)",
-            input.original_filename, input.file_size_bytes
+            "Uploaded '{}' ({} bytes){}",
+            input.original_filename, input.file_size_bytes, sec_note
         ),
     )?;
 
@@ -379,7 +397,9 @@ pub fn get_transfer_gate_info(
     let mut stmt = conn.prepare(
         "SELECT t.id, t.sender_id, u.full_name, t.sender_ip, COALESCE(t.sender_mac, u.mac_address),
                 t.original_filename, t.mime_type,
-                t.file_size_bytes, t.sha256_hash, t.note, t.visibility_mode, t.target_department,
+                t.file_size_bytes, t.sha256_hash, t.note,
+                t.is_quarantined, t.security_status, t.security_flags,
+                t.visibility_mode, t.target_department,
                 (t.pin_hash IS NOT NULL) AS has_pin, t.is_locked,
                 t.download_count, t.max_downloads, t.expires_at,
                 t.archived_at, t.revoked_at, t.deleted_at
@@ -399,16 +419,19 @@ pub fn get_transfer_gate_info(
             file_size_bytes: r.get(7)?,
             sha256_hash: r.get(8)?,
             note: r.get(9)?,
-            visibility_mode: r.get(10)?,
-            target_department: r.get(11)?,
-            has_pin: r.get::<_, i64>(12)? == 1,
-            is_locked: r.get::<_, i64>(13)? == 1,
-            download_count: r.get(14)?,
-            max_downloads: r.get(15)?,
-            expires_at: r.get(16)?,
-            archived_at: r.get(17)?,
-            revoked_at: r.get(18)?,
-            deleted_at: r.get(19)?,
+            is_quarantined: r.get::<_, i64>(10)? == 1,
+            security_status: r.get(11)?,
+            security_flags: r.get(12)?,
+            visibility_mode: r.get(13)?,
+            target_department: r.get(14)?,
+            has_pin: r.get::<_, i64>(15)? == 1,
+            is_locked: r.get::<_, i64>(16)? == 1,
+            download_count: r.get(17)?,
+            max_downloads: r.get(18)?,
+            expires_at: r.get(19)?,
+            archived_at: r.get(20)?,
+            revoked_at: r.get(21)?,
+            deleted_at: r.get(22)?,
         })
     })?;
     match rows.next() {
@@ -513,6 +536,7 @@ pub fn list_recipient_inbox(
         "SELECT DISTINCT
             t.id, t.sender_id, t.original_filename, t.mime_type, t.file_size_bytes,
             t.visibility_mode, t.target_department, t.is_sanitized,
+            t.is_quarantined, t.security_status, t.security_flags,
             (t.pin_hash IS NOT NULL) AS has_pin,
             t.download_count, t.max_downloads, t.expires_at, t.created_at
          FROM transfers t
@@ -539,12 +563,15 @@ pub fn list_recipient_inbox(
             visibility_mode: row.get(5)?,
             target_department: row.get(6)?,
             is_sanitized: row.get::<_, i64>(7)? == 1,
-            has_pin: row.get::<_, i64>(8)? == 1,
-            download_count: row.get(9)?,
-            max_downloads: row.get(10)?,
-            expires_at: row.get(11)?,
+            is_quarantined: row.get::<_, i64>(8)? == 1,
+            security_status: row.get(9)?,
+            security_flags: row.get(10)?,
+            has_pin: row.get::<_, i64>(11)? == 1,
+            download_count: row.get(12)?,
+            max_downloads: row.get(13)?,
+            expires_at: row.get(14)?,
             status: "ACTIVE".to_string(),
-            created_at: row.get(12)?,
+            created_at: row.get(15)?,
         })
     })?;
 
@@ -568,6 +595,7 @@ pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<Transf
         "SELECT
             id, sender_id, original_filename, mime_type, file_size_bytes,
             visibility_mode, target_department, is_sanitized,
+            is_quarantined, security_status, security_flags,
             (pin_hash IS NOT NULL) AS has_pin,
             download_count, max_downloads, expires_at,
             CASE
@@ -592,12 +620,15 @@ pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<Transf
             visibility_mode: row.get(5)?,
             target_department: row.get(6)?,
             is_sanitized: row.get::<_, i64>(7)? == 1,
-            has_pin: row.get::<_, i64>(8)? == 1,
-            download_count: row.get(9)?,
-            max_downloads: row.get(10)?,
-            expires_at: row.get(11)?,
-            status: row.get(12)?,
-            created_at: row.get(13)?,
+            is_quarantined: row.get::<_, i64>(8)? == 1,
+            security_status: row.get(9)?,
+            security_flags: row.get(10)?,
+            has_pin: row.get::<_, i64>(11)? == 1,
+            download_count: row.get(12)?,
+            max_downloads: row.get(13)?,
+            expires_at: row.get(14)?,
+            status: row.get(15)?,
+            created_at: row.get(16)?,
         })
     })?;
 
@@ -778,6 +809,9 @@ mod tests {
                 sha256_hash: "aaa111",
                 nonce_hex: "nonce1",
                 is_sanitized: true,
+                is_quarantined: false,
+                security_status: "CLEAN",
+                security_flags: "",
                 visibility_mode: "specific_users",
                 target_department: None,
                 pin_hash: Some("pin_hash_1"),
@@ -801,6 +835,9 @@ mod tests {
                 sha256_hash: "bbb222",
                 nonce_hex: "nonce2",
                 is_sanitized: false,
+                is_quarantined: false,
+                security_status: "CLEAN",
+                security_flags: "",
                 visibility_mode: "specific_users",
                 target_department: None,
                 pin_hash: None,
@@ -838,6 +875,9 @@ mod tests {
                 sha256_hash: "ccc333",
                 nonce_hex: "nonce3",
                 is_sanitized: false,
+                is_quarantined: false,
+                security_status: "CLEAN",
+                security_flags: "",
                 visibility_mode: "department",
                 target_department: Some("Logistics"),
                 pin_hash: None,

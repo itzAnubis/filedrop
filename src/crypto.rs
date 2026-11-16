@@ -9,12 +9,13 @@ use argon2::{
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
-/// Blocked file extensions & dangerous magic-byte MIME types
-const BLOCKED_EXTENSIONS: &[&str] = &[
+/// Executable & high-risk extensions that are placed into encrypted quarantine (never executed on host)
+const QUARANTINED_EXTENSIONS: &[&str] = &[
     "exe", "dll", "bat", "cmd", "ps1", "vbs", "js", "jse", "wsf", "scr", "msi", "com", "lnk",
+    "hta", "pif",
 ];
 
-const BLOCKED_MIMES: &[&str] = &[
+const QUARANTINED_MIMES: &[&str] = &[
     "application/vnd.microsoft.portable-executable",
     "application/x-msdownload",
     "application/x-executable",
@@ -22,33 +23,78 @@ const BLOCKED_MIMES: &[&str] = &[
     "application/x-msi",
     "application/x-elf",
 ];
-/// Verifies file extension + magic bytes and returns the detected MIME type.
-pub fn inspect_file(filename: &str, data: &[u8]) -> Result<String, String> {
+
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "m4v", "mpeg", "mpg", "3gp", "ts", "mts",
+    "m2ts", "ogv",
+];
+
+#[derive(Debug, Clone)]
+pub struct FileSecurityReport {
+    pub mime_type: String,
+    pub is_video: bool,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: Vec<String>,
+}
+
+impl FileSecurityReport {
+    pub fn summary(&self) -> String {
+        self.security_flags.join(" | ")
+    }
+}
+
+pub fn is_video_file(filename: &str, mime_type: &str) -> bool {
+    if mime_type.starts_with("video/") {
+        return true;
+    }
+    if let Some(ext) = filename.rsplit('.').next()
+        && filename.contains('.')
+    {
+        return VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str());
+    }
+    false
+}
+
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    let first_lower = needle[0].to_ascii_lowercase();
+    let first_upper = needle[0].to_ascii_uppercase();
+    haystack.windows(needle.len()).any(|w| {
+        (w[0] == first_lower || w[0] == first_upper) && w.eq_ignore_ascii_case(needle)
+    })
+}
+
+/// Inspects file magic bytes, extensions, and suspicious indicators.
+/// - `.exe` and other executables are **quarantined** (stored encrypted, never executed on host)
+///   and flagged for both sender and receiver.
+/// - Videos (`video/*` or video extensions) are flagged with `is_video = true` so they bypass size limits.
+/// - Suspicious patterns (extension spoofing, double extensions, scripts, PDF actions, Office macros,
+///   suspicious PE APIs) are flagged in `security_flags`.
+pub fn inspect_file_security(filename: &str, data: &[u8]) -> Result<FileSecurityReport, String> {
     if data.is_empty() {
         return Err("Empty files are not allowed".to_string());
     }
 
-    // 1. Check file extension blacklist
-    if let Some(ext) = filename.rsplit('.').next() {
-        let ext_lower = ext.to_lowercase();
-        if filename.contains('.') && BLOCKED_EXTENSIONS.contains(&ext_lower.as_str()) {
-            return Err(format!("Blocked dangerous file extension: .{}", ext_lower));
-        }
-    }
+    let ext_lower = if filename.contains('.') {
+        filename
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase()
+    } else {
+        String::new()
+    };
 
-    // 2. Explicit raw magic-byte checks for truncated/crafted Windows executables & .lnk shortcuts
-    if data.starts_with(b"MZ")
-        || data.starts_with(b"\x7fELF")
-        || data.starts_with(b"\x4c\x00\x00\x00\x01\x14\x02\x00")
-    {
-        return Err("Blocked executable or shortcut signature detected".to_string());
-    }
-
-    // 3. Inspect full magic bytes via `infer`
+    // Detect MIME via magic bytes (`infer`)
     let detected_mime = match infer::get(data) {
         Some(kind) => kind.mime_type().to_string(),
         None => {
-            if std::str::from_utf8(data).is_ok() {
+            let sample_len = data.len().min(64 * 1024);
+            if std::str::from_utf8(&data[..sample_len]).is_ok() {
                 "text/plain".to_string()
             } else {
                 "application/octet-stream".to_string()
@@ -56,11 +102,175 @@ pub fn inspect_file(filename: &str, data: &[u8]) -> Result<String, String> {
         }
     };
 
-    if BLOCKED_MIMES.contains(&detected_mime.as_str()) {
-        return Err(format!("Blocked executable signature detected ({})", detected_mime));
+    let mut flags: Vec<String> = Vec::new();
+    let mut is_quarantined = false;
+
+    let has_pe_magic = data.starts_with(b"MZ");
+    let has_elf_magic = data.starts_with(b"\x7fELF");
+    let has_lnk_magic = data.starts_with(b"\x4c\x00\x00\x00\x01\x14\x02\x00");
+    let has_exec_magic =
+        has_pe_magic || has_elf_magic || has_lnk_magic || QUARANTINED_MIMES.contains(&detected_mime.as_str());
+    let has_exec_ext = !ext_lower.is_empty() && QUARANTINED_EXTENSIONS.contains(&ext_lower.as_str());
+
+    // 1. Double-extension check (e.g. invoice.pdf.exe or photo.jpg.bat)
+    let name_parts: Vec<&str> = filename.split('.').collect();
+    if name_parts.len() >= 3 {
+        let prev_ext = name_parts[name_parts.len() - 2].trim().to_ascii_lowercase();
+        let benign_decoys = [
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "jpg", "jpeg", "png",
+            "mp4", "zip",
+        ];
+        if benign_decoys.contains(&prev_ext.as_str()) && has_exec_ext {
+            flags.push(format!(
+                "Double extension spoofing detected (.{}.{})",
+                prev_ext, ext_lower
+            ));
+        }
     }
 
-    Ok(detected_mime)
+    // 2. Quarantine executables (.exe, PE/ELF/LNK, scripts) — never executed on host PC
+    if has_exec_ext || has_exec_magic {
+        is_quarantined = true;
+        if has_exec_ext {
+            flags.push(format!(
+                "Quarantined executable/script (.{}) — stored encrypted, never executed on host",
+                ext_lower
+            ));
+        }
+        if has_exec_magic && !has_exec_ext {
+            flags.push(format!(
+                "Extension mismatch: file '.{}' contains executable signature ({}) — quarantined",
+                if ext_lower.is_empty() { "none" } else { &ext_lower },
+                detected_mime
+            ));
+        } else if has_pe_magic && ext_lower != "exe" && ext_lower != "dll" {
+            flags.push("Windows PE (MZ) executable header detected".to_string());
+        }
+
+        // Scan PE/executable for suspicious APIs or shell strings (cap scan at 4 MB for speed)
+        let scan_slice = &data[..data.len().min(4 * 1024 * 1024)];
+        let pe_indicators: &[&[u8]] = &[
+            b"CreateRemoteThread",
+            b"WriteProcessMemory",
+            b"VirtualAllocEx",
+            b"URLDownloadToFile",
+            b"IsDebuggerPresent",
+            b"ShellExecute",
+            b"WinExec",
+            b"WScript.Shell",
+            b"powershell",
+            b"cmd.exe",
+            b"RegSetValue",
+        ];
+        let mut hit_names = Vec::new();
+        for ind in pe_indicators {
+            if contains_ascii_ci(scan_slice, ind) {
+                hit_names.push(String::from_utf8_lossy(ind).into_owned());
+            }
+        }
+        if !hit_names.is_empty() {
+            flags.push(format!(
+                "Suspicious executable indicator(s): {}",
+                hit_names.join(", ")
+            ));
+        }
+    }
+
+    // 3. Scan non-executable files for suspicious content (cap scan at 2 MB)
+    let scan_slice = &data[..data.len().min(2 * 1024 * 1024)];
+
+    if !has_exec_magic && !has_exec_ext && contains_ascii_ci(scan_slice, b"This program cannot be run in DOS mode") {
+        is_quarantined = true;
+        flags.push("Embedded Windows PE executable payload detected inside non-executable file".to_string());
+    }
+
+    // Script / HTML / SVG suspicious patterns
+    let is_text_or_markup = detected_mime.starts_with("text/")
+        || matches!(
+            ext_lower.as_str(),
+            "svg" | "html" | "htm" | "xml" | "ps1" | "bat" | "cmd" | "vbs" | "js" | "hta" | "py" | "sh"
+        );
+    if is_text_or_markup {
+        let script_indicators: &[&[u8]] = &[
+            b"Invoke-Expression",
+            b"DownloadString",
+            b"DownloadFile",
+            b"WScript.Shell",
+            b"ActiveXObject",
+            b"FromCharCode",
+            b"cmd.exe /c",
+            b"powershell -enc",
+            b"-EncodedCommand",
+            b"<script",
+            b"javascript:",
+            b"onerror=",
+            b"onload=",
+        ];
+        let mut script_hits = Vec::new();
+        for ind in script_indicators {
+            if contains_ascii_ci(scan_slice, ind) {
+                script_hits.push(String::from_utf8_lossy(ind).into_owned());
+            }
+        }
+        if !script_hits.is_empty() {
+            flags.push(format!(
+                "Suspicious script/markup pattern(s): {}",
+                script_hits.join(", ")
+            ));
+        }
+    }
+
+    // PDF active content check
+    if detected_mime == "application/pdf" || ext_lower == "pdf" {
+        let pdf_indicators: &[&[u8]] = &[b"/JavaScript", b"/Launch", b"/OpenAction", b"/EmbeddedFile"];
+        let mut pdf_hits = Vec::new();
+        for ind in pdf_indicators {
+            if contains_ascii_ci(scan_slice, ind) {
+                pdf_hits.push(String::from_utf8_lossy(ind).into_owned());
+            }
+        }
+        if !pdf_hits.is_empty() {
+            flags.push(format!(
+                "PDF contains active/embedded action(s): {}",
+                pdf_hits.join(", ")
+            ));
+        }
+    }
+
+    // ZIP / Office macro & nested executable check
+    if detected_mime == "application/zip"
+        || matches!(ext_lower.as_str(), "zip" | "docx" | "xlsx" | "pptx" | "docm" | "xlsm")
+    {
+        if contains_ascii_ci(data, b"vbaProject.bin") {
+            flags.push("Office VBA macro payload (vbaProject.bin) detected".to_string());
+        }
+        for nested in [&b".exe"[..], b".bat", b".ps1", b".vbs", b".scr"] {
+            if contains_ascii_ci(data, nested) {
+                flags.push(format!(
+                    "Archive/document references executable entry ({})",
+                    String::from_utf8_lossy(nested)
+                ));
+                break;
+            }
+        }
+    }
+
+    let is_video = is_video_file(filename, &detected_mime);
+    let security_status = if is_quarantined {
+        "QUARANTINED".to_string()
+    } else if !flags.is_empty() {
+        "SUSPICIOUS".to_string()
+    } else {
+        "CLEAN".to_string()
+    };
+
+    Ok(FileSecurityReport {
+        mime_type: detected_mime,
+        is_video,
+        is_quarantined,
+        security_status,
+        security_flags: flags,
+    })
 }
 /// Computes lowercase SHA-256 hex digest of raw bytes.
 pub fn sha256_hex(data: &[u8]) -> String {
@@ -255,10 +465,27 @@ mod tests {
     }
 
     #[test]
-    fn test_magic_byte_blocks_disguised_exe() {
-        let fake_pdf = b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff";
-        let res = inspect_file("report.pdf", fake_pdf);
-        assert!(res.is_err(), "Must block EXE magic bytes even if renamed to .pdf");
+    fn test_magic_byte_quarantines_exe_and_flags_suspicious() {
+        let fake_pdf = b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xffCreateRemoteThread";
+        let report = inspect_file_security("report.pdf", fake_pdf).unwrap();
+        assert!(report.is_quarantined);
+        assert_eq!(report.security_status, "QUARANTINED");
+        let summary = report.summary();
+        assert!(summary.contains("Extension mismatch"));
+        assert!(summary.contains("CreateRemoteThread"));
+
+        let exe_report = inspect_file_security("installer.exe", b"MZ\x90\x00\x03\x00powershell").unwrap();
+        assert!(exe_report.is_quarantined);
+        assert_eq!(exe_report.security_status, "QUARANTINED");
+        assert!(exe_report.summary().contains("powershell"));
+
+        let sus_txt = inspect_file_security("notes.txt", b"hello\npowershell -enc AAAA").unwrap();
+        assert!(!sus_txt.is_quarantined);
+        assert_eq!(sus_txt.security_status, "SUSPICIOUS");
+
+        let vid = inspect_file_security("briefing.mp4", b"\x00\x00\x00\x18ftypmp42").unwrap();
+        assert!(vid.is_video);
+        assert_eq!(vid.security_status, "CLEAN");
     }
 
     #[test]

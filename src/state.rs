@@ -19,6 +19,7 @@ pub struct AppState {
     pub db: Arc<Mutex<Connection>>,
     pub blob_dir: PathBuf,
     pub master_key: [u8; 32],
+    pub max_upload_mb: usize,
     pub login_failures: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
 }
 

@@ -113,6 +113,9 @@ pub struct DriveFileRecord {
     pub file_size_bytes: i64,
     pub download_count: i64,
     pub preview_count: i64,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: String,
     pub uploaded_by_name: String,
     pub updated_at: String,
 }
@@ -129,6 +132,9 @@ pub struct DriveFileBlobInfo {
     pub stored_blob_name: String,
     pub nonce_hex: String,
     pub sha256_hash: String,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: String,
     pub uploaded_by_name: String,
     pub created_at: String,
 }
@@ -208,6 +214,9 @@ pub fn init_drive_schema(conn: &Connection) -> Result<()> {
             nonce_hex        TEXT NOT NULL,
             download_count   INTEGER NOT NULL DEFAULT 0 CHECK (download_count >= 0),
             preview_count    INTEGER NOT NULL DEFAULT 0 CHECK (preview_count >= 0),
+            is_quarantined   INTEGER NOT NULL DEFAULT 0 CHECK (is_quarantined IN (0, 1)),
+            security_status  TEXT NOT NULL DEFAULT 'CLEAN',
+            security_flags   TEXT NOT NULL DEFAULT '',
             created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
             UNIQUE (file_id, version_num)
         ) STRICT;
@@ -280,6 +289,18 @@ pub fn init_drive_schema(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE shared_drives ADD COLUMN previous_name TEXT", []);
     let _ = conn.execute("ALTER TABLE drive_folders ADD COLUMN previous_name TEXT", []);
     let _ = conn.execute("ALTER TABLE drive_folders ADD COLUMN password_hash TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE drive_file_versions ADD COLUMN is_quarantined INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE drive_file_versions ADD COLUMN security_status TEXT NOT NULL DEFAULT 'CLEAN'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE drive_file_versions ADD COLUMN security_flags TEXT NOT NULL DEFAULT ''",
+        [],
+    );
     Ok(())
 }
 
@@ -803,6 +824,7 @@ pub fn list_folder_contents(
     let mut stmt = conn.prepare(
         "SELECT f.id, f.drive_id, f.folder_id, f.name, f.current_version,
                 v.mime_type, v.file_size_bytes, v.download_count, v.preview_count,
+                v.is_quarantined, v.security_status, v.security_flags,
                 u.full_name, f.updated_at
          FROM drive_files f
          JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
@@ -823,8 +845,11 @@ pub fn list_folder_contents(
             file_size_bytes: row.get(6)?,
             download_count: row.get(7)?,
             preview_count: row.get(8)?,
-            uploaded_by_name: row.get(9)?,
-            updated_at: row.get(10)?,
+            is_quarantined: row.get::<_, i64>(9)? != 0,
+            security_status: row.get(10)?,
+            security_flags: row.get(11)?,
+            uploaded_by_name: row.get(12)?,
+            updated_at: row.get(13)?,
         })
     })?;
     for r in rows {
@@ -847,6 +872,43 @@ pub fn upload_drive_file(
     stored_blob_name: &str,
     sha256_hash: &str,
     nonce_hex: &str,
+    actor_user_id: i64,
+) -> Result<(String, i64)> {
+    upload_drive_file_with_security(
+        conn,
+        drive_id,
+        folder_id,
+        new_file_id,
+        new_version_id,
+        filename,
+        mime_type,
+        file_size_bytes,
+        stored_blob_name,
+        sha256_hash,
+        nonce_hex,
+        false,
+        "CLEAN",
+        "",
+        actor_user_id,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn upload_drive_file_with_security(
+    conn: &Connection,
+    drive_id: &str,
+    folder_id: Option<&str>,
+    new_file_id: &str,
+    new_version_id: &str,
+    filename: &str,
+    mime_type: &str,
+    file_size_bytes: i64,
+    stored_blob_name: &str,
+    sha256_hash: &str,
+    nonce_hex: &str,
+    is_quarantined: bool,
+    security_status: &str,
+    security_flags: &str,
     actor_user_id: i64,
 ) -> Result<(String, i64)> {
     // Check if an active file with the same name already exists in this folder
@@ -883,8 +945,9 @@ pub fn upload_drive_file(
     conn.execute(
         "INSERT INTO drive_file_versions (
             id, file_id, version_num, uploaded_by, mime_type, file_size_bytes,
-            stored_blob_name, sha256_hash, nonce_hex
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            stored_blob_name, sha256_hash, nonce_hex,
+            is_quarantined, security_status, security_flags
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             new_version_id,
             file_id,
@@ -895,10 +958,18 @@ pub fn upload_drive_file(
             stored_blob_name,
             sha256_hash,
             nonce_hex,
+            if is_quarantined { 1 } else { 0 },
+            security_status,
+            security_flags,
         ],
     )?;
 
     let rev = next_drive_revision(conn, drive_id)?;
+    let sec_note = if security_flags.is_empty() {
+        String::new()
+    } else {
+        format!(" [{} : {}]", security_status, security_flags)
+    };
     log_drive_event(
         conn,
         drive_id,
@@ -908,7 +979,7 @@ pub fn upload_drive_file(
         Some(version_num),
         actor_user_id,
         action,
-        &format!("{} (v{})", filename, version_num),
+        &format!("{} (v{}){}", filename, version_num, sec_note),
     )?;
 
     Ok((file_id, version_num))
@@ -922,6 +993,7 @@ pub fn get_drive_file_for_download(
     conn.query_row(
         "SELECT f.id, f.drive_id, f.folder_id, f.name, f.current_version, v.mime_type,
                 v.file_size_bytes, v.stored_blob_name, v.nonce_hex, v.sha256_hash,
+                v.is_quarantined, v.security_status, v.security_flags,
                 u.full_name, v.created_at
          FROM drive_files f
          JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
@@ -940,8 +1012,11 @@ pub fn get_drive_file_for_download(
                 stored_blob_name: row.get(7)?,
                 nonce_hex: row.get(8)?,
                 sha256_hash: row.get(9)?,
-                uploaded_by_name: row.get(10)?,
-                created_at: row.get(11)?,
+                is_quarantined: row.get::<_, i64>(10)? != 0,
+                security_status: row.get(11)?,
+                security_flags: row.get(12)?,
+                uploaded_by_name: row.get(13)?,
+                created_at: row.get(14)?,
             })
         },
     )

@@ -10,7 +10,7 @@ pub use drives::{
     get_folder_ancestors, get_subfolder_by_id, list_accessible_drives, list_drive_events,
     list_folder_contents, record_drive_file_download, record_drive_file_preview,
     record_drive_unlock_attempt, record_folder_unlock_attempt, rename_shared_drive,
-    rename_subfolder, reset_drive_lock, resolve_user_drive_role, upload_drive_file,
+    rename_subfolder, reset_drive_lock, resolve_user_drive_role, upload_drive_file_with_security,
     DriveBreadcrumb, DriveEventRecord, DriveFileBlobInfo, DriveFolderRecord, DriveRole,
     SharedDriveRecord,
 };
@@ -79,6 +79,9 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             sha256_hash         TEXT NOT NULL,
             nonce_hex           TEXT NOT NULL,
             is_sanitized        INTEGER NOT NULL DEFAULT 0 CHECK (is_sanitized IN (0, 1)),
+            is_quarantined      INTEGER NOT NULL DEFAULT 0 CHECK (is_quarantined IN (0, 1)),
+            security_status     TEXT NOT NULL DEFAULT 'CLEAN',
+            security_flags      TEXT NOT NULL DEFAULT '',
             visibility_mode     TEXT NOT NULL CHECK (visibility_mode IN ('specific_users', 'department', 'link_only')),
             target_department   TEXT,
             pin_hash            TEXT,
@@ -178,6 +181,18 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN sender_mac TEXT", []);
     let _ = conn.execute(
         "ALTER TABLE transfer_audit_logs ADD COLUMN actor_mac TEXT",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE transfers ADD COLUMN is_quarantined INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE transfers ADD COLUMN security_status TEXT NOT NULL DEFAULT 'CLEAN'",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE transfers ADD COLUMN security_flags TEXT NOT NULL DEFAULT ''",
         [],
     );
 

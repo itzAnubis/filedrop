@@ -85,6 +85,9 @@ pub struct DriveFileView {
     pub size_display: String,
     pub download_count: i64,
     pub preview_count: i64,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: String,
     pub uploaded_by_name: String,
     pub updated_at: String,
 }
@@ -533,6 +536,9 @@ async fn render_drive_folder(
             size_display: format_bytes(f.file_size_bytes),
             download_count: f.download_count,
             preview_count: f.preview_count,
+            is_quarantined: f.is_quarantined,
+            security_status: f.security_status,
+            security_flags: f.security_flags,
             uploaded_by_name: f.uploaded_by_name,
             updated_at: f.updated_at,
         })
@@ -1110,16 +1116,30 @@ pub async fn drive_upload_handler(
         return Redirect::to(&format!("{}?err=empty_file", back_url)).into_response();
     }
 
+    let mut any_flagged = false;
     for (filename, data) in files_to_save {
-        let Ok(mime_type) = crypto::inspect_file(&filename, &data) else {
+        let Ok(security) = crypto::inspect_file_security(&filename, &data) else {
             return Redirect::to(&format!("{}?err=blocked_file", back_url)).into_response();
         };
+        if !security.is_video && data.len() > state.max_upload_mb * 1024 * 1024 {
+            return Redirect::to(&format!("{}?err=file_too_large", back_url)).into_response();
+        }
+        if security.is_quarantined || security.security_status == "SUSPICIOUS" {
+            any_flagged = true;
+        }
+        let mime_type = security.mime_type.clone();
+        let security_flags = security.summary();
+
         let sha256_hash = crypto::sha256_hex(&data);
         let Ok((ciphertext, nonce_hex)) = crypto::encrypt_bytes(&data, &state.master_key) else {
             return Redirect::to(&format!("{}?err=encrypt_failed", back_url)).into_response();
         };
 
-        let blob_name = format!("drv_{}.enc", Uuid::new_v4());
+        let blob_name = if security.is_quarantined {
+            format!("drv_{}.qenc", Uuid::new_v4())
+        } else {
+            format!("drv_{}.enc", Uuid::new_v4())
+        };
         let blob_path = state.blob_dir.join(&blob_name);
         if fs::write(&blob_path, &ciphertext).is_err() {
             return Redirect::to(&format!("{}?err=disk_error", back_url)).into_response();
@@ -1128,7 +1148,7 @@ pub async fn drive_upload_handler(
         let new_file_id = crypto::generate_short_code(8);
         let new_version_id = Uuid::new_v4().to_string();
         let conn = state.db.lock().unwrap();
-        if db::upload_drive_file(
+        if db::upload_drive_file_with_security(
             &conn,
             &drive_id,
             folder_id.as_deref(),
@@ -1140,6 +1160,9 @@ pub async fn drive_upload_handler(
             &blob_name,
             &sha256_hash,
             &nonce_hex,
+            security.is_quarantined,
+            &security.security_status,
+            &security_flags,
             user.id,
         )
         .is_err()
@@ -1148,7 +1171,11 @@ pub async fn drive_upload_handler(
         }
     }
 
-    Redirect::to(&format!("{}?ok=drive_uploaded", back_url)).into_response()
+    if any_flagged {
+        Redirect::to(&format!("{}?ok=drive_uploaded_flagged", back_url)).into_response()
+    } else {
+        Redirect::to(&format!("{}?ok=drive_uploaded", back_url)).into_response()
+    }
 }
 
 pub async fn drive_file_delete_handler(
@@ -1342,7 +1369,11 @@ pub async fn drive_file_preview_page(
         );
     }
 
-    let preview_kind = detect_preview_kind(&blob_info.name, &blob_info.mime_type).to_string();
+    let preview_kind = if blob_info.is_quarantined {
+        "quarantined".to_string()
+    } else {
+        detect_preview_kind(&blob_info.name, &blob_info.mime_type).to_string()
+    };
     const MAX_PREVIEW_BYTES: usize = 256 * 1024;
     let (preview_text, preview_truncated) = if preview_kind == "text" {
         let truncated = plaintext.len() > MAX_PREVIEW_BYTES;
@@ -1415,6 +1446,14 @@ pub async fn drive_file_inline_handler(
 
     if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) || locked_anc.is_some() {
         return (StatusCode::FORBIDDEN, "Drive or folder PIN locked").into_response();
+    }
+
+    if blob_info.is_quarantined {
+        return (
+            StatusCode::FORBIDDEN,
+            "Inline rendering disabled for quarantined files",
+        )
+            .into_response();
     }
 
     let blob_path = state.blob_dir.join(&blob_info.stored_blob_name);

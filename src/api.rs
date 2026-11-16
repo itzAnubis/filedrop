@@ -65,13 +65,20 @@ pub async fn upload_transfer(
                 "original_filename": created.original_filename,
                 "mime_type": created.mime_type,
                 "sha256_hash": created.sha256_hash,
-                "expires_at": created.expires_at
+                "expires_at": created.expires_at,
+                "is_quarantined": created.is_quarantined,
+                "security_status": created.security_status,
+                "security_flags": created.security_flags
             })),
         )
             .into_response(),
         Err(UploadError::EmptyFile) => {
             json_error(StatusCode::BAD_REQUEST, "Missing 'file' field in multipart upload")
         }
+        Err(UploadError::FileTooLarge(max_mb)) => json_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("Non-video file exceeds max upload limit of {} MB", max_mb),
+        ),
         Err(UploadError::NoRecipients) => {
             json_error(StatusCode::BAD_REQUEST, "At least one recipient must be selected")
         }

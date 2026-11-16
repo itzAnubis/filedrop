@@ -60,6 +60,20 @@ pub fn render_html<T: Template>(tmpl: T) -> Response {
 
 pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
     let raw = code?;
+    if let Some(tid) = raw.strip_prefix("uploaded_quarantined:") {
+        return Some(if is_rtl {
+            format!("تم رفع الملف /d/{} ووضعه في الحجر الأمني المشفّر (ملف تنفيذي/مشبوه — لن يتم تشغيله على الخادم، وتم إخطار المرسل والمستلم).", tid)
+        } else {
+            format!("Uploaded /d/{} into ENCRYPTED QUARANTINE (executable/high-risk file — never executed on server; both sender and receiver are notified).", tid)
+        });
+    }
+    if let Some(tid) = raw.strip_prefix("uploaded_suspicious:") {
+        return Some(if is_rtl {
+            format!("تم رفع الملف /d/{} مع تحذير أمني: تم رصد محتوى مشبوه وسيظهر التنبيه للمرسل والمستلم.", tid)
+        } else {
+            format!("Uploaded /d/{} with SECURITY WARNING: suspicious indicators were flagged for both sender and receiver.", tid)
+        });
+    }
     if let Some(tid) = raw.strip_prefix("uploaded:") {
         return Some(if is_rtl {
             format!("تم تشفير الملف ورفعه بنجاح: /d/{}", tid)
@@ -69,6 +83,7 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
     }
     let msg = match raw.as_str() {
         "empty_file" => if is_rtl { "لا يمكن رفع ملف فارغ." } else { "Empty file cannot be uploaded." },
+        "file_too_large" => if is_rtl { "حجم الملف يتجاوز الحد الأقصى المسموح به (الفيديوهات فقط بدون حد للحجم)." } else { "File exceeds the maximum upload size (only videos have no size limit)." },
         "no_recipients" => if is_rtl { "يرجى اختيار مستلم واحد على الأقل." } else { "Please select at least one recipient." },
         "no_departments" => if is_rtl { "يرجى اختيار قسم واحد على الأقل." } else { "Please select at least one target department." },
         "blocked_file" => if is_rtl { "تم حظر الملف بواسطة الفحص الأمني." } else { "File blocked by security inspection." },
@@ -85,6 +100,7 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "drive_renamed" => if is_rtl { "تم تغيير اسم المجلد المشترك وحفظ الاسم السابق." } else { "Shared drive renamed (previous name preserved)." },
         "drive_deleted" => if is_rtl { "تم حذف المجلد المشترك بنجاح." } else { "Shared drive deleted successfully." },
         "drive_uploaded" => if is_rtl { "تم تشفير الملفات ورفعها إلى المجلد المشترك." } else { "Files encrypted and uploaded to shared drive." },
+        "drive_uploaded_flagged" => if is_rtl { "تم تشفير الملفات ورفعها — تنبيه: بعض الملفات موضوعة في الحجر الأمني أو تحتوي على مؤشرات مشبوهة (تم إبلاغ الجميع)." } else { "Files encrypted and uploaded — WARNING: quarantined (.exe) or suspicious indicators were flagged and shown to all members." },
         "folder_created" => if is_rtl { "تم إنشاء المجلد الفرعي بنجاح." } else { "Subfolder created successfully." },
         "folder_renamed" => if is_rtl { "تم تغيير اسم المجلد الفرعي وحفظ الاسم السابق." } else { "Subfolder renamed (previous name preserved)." },
         "folder_deleted" => if is_rtl { "تم حذف المجلد الفرعي ومحتوياته بنجاح." } else { "Subfolder and its contents deleted." },

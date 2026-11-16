@@ -20,7 +20,7 @@
     <h2>{% if is_rtl %}إرسال ملف مشفّر جديد{% else %}Send Encrypted File{% endif %}</h2>
     <form method="post" action="/upload" enctype="multipart/form-data">
       <div class="form-group">
-        <label for="file">{% if is_rtl %}اختر الملف (حد أقصى 250 ميجابايت){% else %}Select File (Max 250 MB){% endif %}</label>
+        <label for="file">{% if is_rtl %}اختر الملف (الفيديوهات بدون حد للحجم — .exe يُوضع في الحجر الأمني المشفّر){% else %}Select File (Videos: unlimited size — .exe files are encrypted &amp; quarantined){% endif %}</label>
         <input id="file" name="file" type="file" required>
       </div>
 
@@ -111,7 +111,18 @@
           <tbody>
             {% for item in inbox %}
             <tr>
-              <td><strong>{{ item.original_filename }}</strong><br><span class="muted mono">{{ item.mime_type }}</span></td>
+              <td>
+                <strong>{{ item.original_filename }}</strong>
+                {% if item.is_quarantined %}
+                <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
+                {% else if item.security_status == "SUSPICIOUS" %}
+                <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
+                {% endif %}
+                <br><span class="muted mono">{{ item.mime_type }}</span>
+                {% if !item.security_flags.is_empty() %}
+                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.security_flags }}</div>
+                {% endif %}
+              </td>
               <td class="mono">{{ item.display_size(is_rtl) }}</td>
               <td>
                 {% if item.has_pin %}
@@ -151,7 +162,13 @@
             {% for item in sent %}
             <tr id="sent-row-{{ item.id }}">
               <td>
-                <strong>{{ item.original_filename }}</strong><br>
+                <strong>{{ item.original_filename }}</strong>
+                {% if item.is_quarantined %}
+                <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
+                {% else if item.security_status == "SUSPICIOUS" %}
+                <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
+                {% endif %}
+                <br>
                 <span class="short-link-box">/d/{{ item.id }}</span>
                 <span class="muted mono">
                   {% if is_rtl %}
@@ -160,6 +177,9 @@
                     {{ item.visibility_mode }}{% if item.visibility_mode == "department" %}{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% endif %}
                   {% endif %}
                 </span>
+                {% if !item.security_flags.is_empty() %}
+                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.security_flags }}</div>
+                {% endif %}
               </td>
               <td class="mono">
                 {{ item.download_count }}{% match item.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}

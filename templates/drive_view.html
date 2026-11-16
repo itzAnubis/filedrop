@@ -126,7 +126,7 @@
       <div id="dropzone" style="border:2px dashed var(--border);padding:0.75rem;border-radius:var(--radius);background:var(--surface-2);text-align:center;cursor:pointer;">
         <input type="file" name="files" id="drive-files-input" multiple required style="width:100%;">
         <div style="font-size:0.8rem;color:var(--muted);margin-top:0.35rem;">
-          {% if is_rtl %}رفع ملف بنفس الاسم ينشئ إصداراً جديداً تلقائياً (v2, v3...).{% else %}Uploading a duplicate filename automatically creates a new version (v2, v3...).{% endif %}
+          {% if is_rtl %}رفع ملف بنفس الاسم ينشئ إصداراً جديداً تلقائياً (v2, v3...). الفيديوهات بدون حد للحجم، وملفات .exe تُحفظ في الحجر الأمني المشفّر.{% else %}Duplicate filename creates a new version (v2, v3...). Videos have no size limit; .exe files are encrypted &amp; quarantined.{% endif %}
         </div>
       </div>
       <div style="margin-top:0.6rem;text-align:end;">
@@ -212,7 +212,19 @@
 
         {% for f in files %}
         <tr>
-          <td style="font-weight:600;">📄 {{ f.name }}</td>
+          <td style="font-weight:600;">
+            <div>
+              📄 {{ f.name }}
+              {% if f.is_quarantined %}
+              <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
+              {% else if f.security_status == "SUSPICIOUS" %}
+              <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
+              {% endif %}
+            </div>
+            {% if !f.security_flags.is_empty() %}
+            <div style="font-size:0.76rem;color:#b91c1c;font-weight:400;margin-top:0.15rem;">⚠ {{ f.security_flags }}</div>
+            {% endif %}
+          </td>
           <td>
             <span class="badge mono">v{{ f.current_version }}</span>
             <span style="font-size:0.78rem;color:var(--muted);">{{ f.mime_type }}</span>

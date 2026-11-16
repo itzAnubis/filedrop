@@ -61,10 +61,29 @@
   <div style="margin-top:0.7rem;font-size:0.78rem;color:var(--muted);">
     SHA-256: <code class="mono" style="word-break:break-all;">{{ file.sha256_hash }}</code>
   </div>
+
+  {% if file.is_quarantined || file.security_status == "SUSPICIOUS" %}
+  <div class="alert alert-error" style="margin-top:0.85rem;margin-bottom:0;">
+    <strong>
+      {% if file.is_quarantined %}
+        🔒 {% if is_rtl %}ملف في الحجر الأمني (Quarantined){% else %}QUARANTINED FILE — INLINE PREVIEW DISABLED{% endif %}
+      {% else %}
+        ⚠ {% if is_rtl %}تحذير أمني: مؤشرات مشبوهة{% else %}SECURITY WARNING — SUSPICIOUS FILE INDICATORS{% endif %}
+      {% endif %}
+    </strong>
+    {% if !file.security_flags.is_empty() %}
+    <div style="margin-top:0.3rem;font-size:0.86rem;">{{ file.security_flags }}</div>
+    {% endif %}
+  </div>
+  {% endif %}
 </div>
 
 <div class="card">
-  {% if preview_kind == "text" %}
+  {% if preview_kind == "quarantined" %}
+    <p style="color:#b91c1c;margin:0;font-weight:600;">
+      {% if is_rtl %}تم تعطيل المعاينة المباشرة لأن هذا الملف موضوع في الحجر الأمني المشفّر ولم يتم تشغيله على الخادم.{% else %}Inline browser preview is disabled for quarantined executable/high-risk files. The file is encrypted at rest and never executed on the host server.{% endif %}
+    </p>
+  {% else if preview_kind == "text" %}
     {% if preview_truncated %}
     <div class="alert alert-ok">
       {% if is_rtl %}تم عرض أول 256 كيلوبايت من الملف للمعاينة السريعة.{% else %}Showing first 256 KB for fast in-browser preview.{% endif %}

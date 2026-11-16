@@ -111,10 +111,19 @@ pub async fn ui_upload_transfer(
     let sender_ip = extract_client_ip(&headers, addr);
 
     match process_multipart_upload(&state, user.id, &sender_ip, multipart).await {
-        Ok(created) => Redirect::to(&format!("/?ok=uploaded:{}", created.id)).into_response(),
+        Ok(created) => {
+            if created.is_quarantined {
+                Redirect::to(&format!("/?ok=uploaded_quarantined:{}", created.id)).into_response()
+            } else if created.security_status == "SUSPICIOUS" {
+                Redirect::to(&format!("/?ok=uploaded_suspicious:{}", created.id)).into_response()
+            } else {
+                Redirect::to(&format!("/?ok=uploaded:{}", created.id)).into_response()
+            }
+        }
         Err(UploadError::EmptyFile | UploadError::ReadFailed(_)) => {
             Redirect::to("/?err=empty_file").into_response()
         }
+        Err(UploadError::FileTooLarge(_)) => Redirect::to("/?err=file_too_large").into_response(),
         Err(UploadError::NoRecipients) => Redirect::to("/?err=no_recipients").into_response(),
         Err(UploadError::NoDepartments) => Redirect::to("/?err=no_departments").into_response(),
         Err(UploadError::BlockedMalicious(_)) => Redirect::to("/?err=blocked_file").into_response(),

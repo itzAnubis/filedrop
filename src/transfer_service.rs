@@ -15,10 +15,14 @@ pub struct CreatedTransfer {
     pub mime_type: String,
     pub sha256_hash: String,
     pub expires_at: String,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub security_flags: String,
 }
 
 pub enum UploadError {
     EmptyFile,
+    FileTooLarge(usize),
     NoRecipients,
     NoDepartments,
     ReadFailed(String),
@@ -133,8 +137,8 @@ pub async fn process_multipart_upload(
         return Err(UploadError::NoDepartments);
     }
 
-    let mime_type = match crypto::inspect_file(&filename, &file_bytes) {
-        Ok(m) => m,
+    let security = match crypto::inspect_file_security(&filename, &file_bytes) {
+        Ok(rep) => rep,
         Err(reason) => {
             let conn = state.db.lock().unwrap();
             let _ = db::log_audit_event(
@@ -149,6 +153,14 @@ pub async fn process_multipart_upload(
         }
     };
 
+    // Videos bypass size limits; all other files respect state.max_upload_mb
+    if !security.is_video && file_bytes.len() > state.max_upload_mb * 1024 * 1024 {
+        return Err(UploadError::FileTooLarge(state.max_upload_mb));
+    }
+
+    let mime_type = security.mime_type.clone();
+    let security_flags = security.summary();
+
     let sha256_hash = crypto::sha256_hex(&file_bytes);
     let (ciphertext, nonce_hex) = crypto::encrypt_bytes(&file_bytes, &state.master_key)
         .map_err(UploadError::EncryptFailed)?;
@@ -159,7 +171,11 @@ pub async fn process_multipart_upload(
     };
 
     let transfer_id = crypto::generate_short_code(7);
-    let stored_blob_name = format!("{}.enc", Uuid::new_v4());
+    let stored_blob_name = if security.is_quarantined {
+        format!("{}.qenc", Uuid::new_v4())
+    } else {
+        format!("{}.enc", Uuid::new_v4())
+    };
     let blob_path = state.blob_dir.join(&stored_blob_name);
 
     fs::write(&blob_path, &ciphertext).map_err(|e| UploadError::DiskWriteFailed(e.to_string()))?;
@@ -188,6 +204,9 @@ pub async fn process_multipart_upload(
             sha256_hash: &sha256_hash,
             nonce_hex: &nonce_hex,
             is_sanitized: false,
+            is_quarantined: security.is_quarantined,
+            security_status: &security.security_status,
+            security_flags: &security_flags,
             visibility_mode: &visibility_mode,
             target_department: target_department.as_deref(),
             pin_hash: pin_hash.as_deref(),
@@ -209,6 +228,9 @@ pub async fn process_multipart_upload(
         mime_type,
         sha256_hash,
         expires_at,
+        is_quarantined: security.is_quarantined,
+        security_status: security.security_status,
+        security_flags,
     })
 }
 
