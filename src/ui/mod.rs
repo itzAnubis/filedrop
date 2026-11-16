@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod drives;
+pub mod programs;
 pub mod transfers;
 
 pub use admin::{
@@ -13,6 +14,9 @@ pub use drives::{
     drive_reset_lock_handler, drive_root_page, drive_unlock_handler, drive_upload_handler,
     drives_list_page, folder_delete_handler, folder_lock_handler, folder_rename_handler,
     folder_unlock_handler,
+};
+pub use programs::{
+    programs_delete_handler, programs_download_handler, programs_page, programs_upload_handler,
 };
 pub use transfers::{
     dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_restore_transfer,
@@ -74,6 +78,22 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
             format!("Uploaded /d/{} with SECURITY WARNING: suspicious indicators were flagged for both sender and receiver.", tid)
         });
     }
+    if let Some(rest) = raw.strip_prefix("uploaded_multi:") {
+        let mut parts = rest.split(':');
+        let total = parts.next().unwrap_or("0");
+        let flagged = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+        return Some(if is_rtl {
+            if flagged > 0 {
+                format!("تم تشفير ورفع {} ملفات بنجاح — تنبيه: {} ملف/ملفات في الحجر الأمني أو تحتوي مؤشرات مشبوهة (تم إخطار المرسل والمستلم).", total, flagged)
+            } else {
+                format!("تم تشفير ورفع {} ملفات بنجاح.", total)
+            }
+        } else if flagged > 0 {
+            format!("Encrypted and uploaded {} files — WARNING: {} file(s) quarantined or flagged as suspicious (both sender and receiver notified).", total, flagged)
+        } else {
+            format!("Encrypted and uploaded {} files successfully.", total)
+        });
+    }
     if let Some(tid) = raw.strip_prefix("uploaded:") {
         return Some(if is_rtl {
             format!("تم تشفير الملف ورفعه بنجاح: /d/{}", tid)
@@ -101,6 +121,9 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "drive_deleted" => if is_rtl { "تم حذف المجلد المشترك بنجاح." } else { "Shared drive deleted successfully." },
         "drive_uploaded" => if is_rtl { "تم تشفير الملفات ورفعها إلى المجلد المشترك." } else { "Files encrypted and uploaded to shared drive." },
         "drive_uploaded_flagged" => if is_rtl { "تم تشفير الملفات ورفعها — تنبيه: بعض الملفات موضوعة في الحجر الأمني أو تحتوي على مؤشرات مشبوهة (تم إبلاغ الجميع)." } else { "Files encrypted and uploaded — WARNING: quarantined (.exe) or suspicious indicators were flagged and shown to all members." },
+        "program_uploaded" => if is_rtl { "تم تشفير ورفع البرنامج إلى مكتبة البرامج بنجاح." } else { "Program encrypted and published to the Software Library." },
+        "program_deleted" => if is_rtl { "تم حذف البرنامج من مكتبة البرامج." } else { "Program removed from the Software Library." },
+        "program_not_found" => if is_rtl { "البرنامج غير موجود." } else { "Program not found." },
         "folder_created" => if is_rtl { "تم إنشاء المجلد الفرعي بنجاح." } else { "Subfolder created successfully." },
         "folder_renamed" => if is_rtl { "تم تغيير اسم المجلد الفرعي وحفظ الاسم السابق." } else { "Subfolder renamed (previous name preserved)." },
         "folder_deleted" => if is_rtl { "تم حذف المجلد الفرعي ومحتوياته بنجاح." } else { "Subfolder and its contents deleted." },

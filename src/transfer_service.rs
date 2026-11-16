@@ -43,15 +43,25 @@ pub enum DownloadError {
     DecryptFailed(String),
 }
 
-/// Parses multipart upload, inspects magic bytes, encrypts with AES-256-GCM, and saves to DB.
+/// Parses multipart upload (single or multiple `"file"`/`"files"` fields), inspects magic bytes & security,
+/// encrypts each file with AES-256-GCM, and saves to DB.
 pub async fn process_multipart_upload(
     state: &AppState,
     sender_id: i64,
     sender_ip: &str,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> Result<CreatedTransfer, UploadError> {
-    let mut filename = String::new();
-    let mut file_bytes: Vec<u8> = Vec::new();
+    let mut items = process_multipart_upload_many(state, sender_id, sender_ip, multipart).await?;
+    Ok(items.remove(0))
+}
+
+pub async fn process_multipart_upload_many(
+    state: &AppState,
+    sender_id: i64,
+    sender_ip: &str,
+    mut multipart: Multipart,
+) -> Result<Vec<CreatedTransfer>, UploadError> {
+    let mut files_to_upload: Vec<(String, Vec<u8>)> = Vec::new();
     let mut visibility_mode = "specific_users".to_string();
     let mut target_departments: Vec<String> = Vec::new();
     let mut recipient_ids: Vec<i64> = Vec::new();
@@ -63,13 +73,16 @@ pub async fn process_multipart_upload(
     while let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         match name.as_str() {
-            "file" => {
-                filename = field.file_name().unwrap_or("upload.bin").to_string();
-                file_bytes = field
+            "file" | "files" => {
+                let fname = field.file_name().unwrap_or("upload.bin").to_string();
+                let bytes = field
                     .bytes()
                     .await
                     .map_err(|e| UploadError::ReadFailed(e.to_string()))?
                     .to_vec();
+                if !bytes.is_empty() {
+                    files_to_upload.push((fname, bytes));
+                }
             }
             "visibility_mode" => {
                 if let Ok(v) = field.text().await {
@@ -127,7 +140,7 @@ pub async fn process_multipart_upload(
         }
     }
 
-    if file_bytes.is_empty() {
+    if files_to_upload.is_empty() {
         return Err(UploadError::EmptyFile);
     }
     if visibility_mode == "specific_users" && recipient_ids.is_empty() {
@@ -137,48 +150,10 @@ pub async fn process_multipart_upload(
         return Err(UploadError::NoDepartments);
     }
 
-    let security = match crypto::inspect_file_security(&filename, &file_bytes) {
-        Ok(rep) => rep,
-        Err(reason) => {
-            let conn = state.db.lock().unwrap();
-            let _ = db::log_audit_event(
-                &conn,
-                "REJECTED",
-                Some(sender_id),
-                sender_ip,
-                "BLOCKED_MALICIOUS",
-                &format!("Rejected '{}': {}", filename, reason),
-            );
-            return Err(UploadError::BlockedMalicious(reason));
-        }
-    };
-
-    // Videos bypass size limits; all other files respect state.max_upload_mb
-    if !security.is_video && file_bytes.len() > state.max_upload_mb * 1024 * 1024 {
-        return Err(UploadError::FileTooLarge(state.max_upload_mb));
-    }
-
-    let mime_type = security.mime_type.clone();
-    let security_flags = security.summary();
-
-    let sha256_hash = crypto::sha256_hex(&file_bytes);
-    let (ciphertext, nonce_hex) = crypto::encrypt_bytes(&file_bytes, &state.master_key)
-        .map_err(UploadError::EncryptFailed)?;
-
     let pin_hash = match pin {
         Some(ref p) => Some(crypto::hash_pin(p).map_err(UploadError::EncryptFailed)?),
         None => None,
     };
-
-    let transfer_id = crypto::generate_short_code(7);
-    let stored_blob_name = if security.is_quarantined {
-        format!("{}.qenc", Uuid::new_v4())
-    } else {
-        format!("{}.enc", Uuid::new_v4())
-    };
-    let blob_path = state.blob_dir.join(&stored_blob_name);
-
-    fs::write(&blob_path, &ciphertext).map_err(|e| UploadError::DiskWriteFailed(e.to_string()))?;
 
     let expires_at = (Utc::now() + Duration::hours(expires_in_hours))
         .format("%Y-%m-%dT%H:%M:%S%.3fZ")
@@ -190,48 +165,93 @@ pub async fn process_multipart_upload(
         Some(target_departments.join(","))
     };
 
-    let conn = state.db.lock().unwrap();
-    let insert_res = db::create_transfer(
-        &conn,
-        &db::NewTransfer {
-            id: &transfer_id,
-            sender_id,
-            sender_ip,
-            original_filename: &filename,
-            mime_type: &mime_type,
-            file_size_bytes: file_bytes.len() as i64,
-            stored_blob_name: &stored_blob_name,
-            sha256_hash: &sha256_hash,
-            nonce_hex: &nonce_hex,
-            is_sanitized: false,
-            is_quarantined: security.is_quarantined,
-            security_status: &security.security_status,
-            security_flags: &security_flags,
-            visibility_mode: &visibility_mode,
-            target_department: target_department.as_deref(),
-            pin_hash: pin_hash.as_deref(),
-            max_downloads,
-            note: note.as_deref(),
-            expires_at: &expires_at,
-            recipient_user_ids: &recipient_ids,
-        },
-    );
+    let mut created_list = Vec::with_capacity(files_to_upload.len());
 
-    if let Err(e) = insert_res {
-        let _ = fs::remove_file(&blob_path);
-        return Err(UploadError::DbFailed(e.to_string()));
+    for (filename, file_bytes) in files_to_upload {
+        let security = match crypto::inspect_file_security(&filename, &file_bytes) {
+            Ok(rep) => rep,
+            Err(reason) => {
+                let conn = state.db.lock().unwrap();
+                let _ = db::log_audit_event(
+                    &conn,
+                    "REJECTED",
+                    Some(sender_id),
+                    sender_ip,
+                    "BLOCKED_MALICIOUS",
+                    &format!("Rejected '{}': {}", filename, reason),
+                );
+                return Err(UploadError::BlockedMalicious(reason));
+            }
+        };
+
+        // Videos bypass size limits; all other files respect state.max_upload_mb
+        if !security.is_video && file_bytes.len() > state.max_upload_mb * 1024 * 1024 {
+            return Err(UploadError::FileTooLarge(state.max_upload_mb));
+        }
+
+        let mime_type = security.mime_type.clone();
+        let security_flags = security.summary();
+
+        let sha256_hash = crypto::sha256_hex(&file_bytes);
+        let (ciphertext, nonce_hex) = crypto::encrypt_bytes(&file_bytes, &state.master_key)
+            .map_err(UploadError::EncryptFailed)?;
+
+        let transfer_id = crypto::generate_short_code(7);
+        let stored_blob_name = if security.is_quarantined {
+            format!("{}.qenc", Uuid::new_v4())
+        } else {
+            format!("{}.enc", Uuid::new_v4())
+        };
+        let blob_path = state.blob_dir.join(&stored_blob_name);
+
+        fs::write(&blob_path, &ciphertext)
+            .map_err(|e| UploadError::DiskWriteFailed(e.to_string()))?;
+
+        let conn = state.db.lock().unwrap();
+        let insert_res = db::create_transfer(
+            &conn,
+            &db::NewTransfer {
+                id: &transfer_id,
+                sender_id,
+                sender_ip,
+                original_filename: &filename,
+                mime_type: &mime_type,
+                file_size_bytes: file_bytes.len() as i64,
+                stored_blob_name: &stored_blob_name,
+                sha256_hash: &sha256_hash,
+                nonce_hex: &nonce_hex,
+                is_sanitized: false,
+                is_quarantined: security.is_quarantined,
+                security_status: &security.security_status,
+                security_flags: &security_flags,
+                visibility_mode: &visibility_mode,
+                target_department: target_department.as_deref(),
+                pin_hash: pin_hash.as_deref(),
+                max_downloads,
+                note: note.as_deref(),
+                expires_at: &expires_at,
+                recipient_user_ids: &recipient_ids,
+            },
+        );
+
+        if let Err(e) = insert_res {
+            let _ = fs::remove_file(&blob_path);
+            return Err(UploadError::DbFailed(e.to_string()));
+        }
+
+        created_list.push(CreatedTransfer {
+            id: transfer_id,
+            original_filename: filename,
+            mime_type,
+            sha256_hash,
+            expires_at: expires_at.clone(),
+            is_quarantined: security.is_quarantined,
+            security_status: security.security_status,
+            security_flags,
+        });
     }
 
-    Ok(CreatedTransfer {
-        id: transfer_id,
-        original_filename: filename,
-        mime_type,
-        sha256_hash,
-        expires_at,
-        is_quarantined: security.is_quarantined,
-        security_status: security.security_status,
-        security_flags,
-    })
+    Ok(created_list)
 }
 
 /// Validates access, verifies PIN, decrypts blob, records per-user download, and returns file Response.

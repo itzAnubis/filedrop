@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}البرامج المعتمدة — FileDrop{% else %}Programs — FileDrop{% endif %}{% endblock %}
+{% block content %}
+
+{% match flash_ok %}
+{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% match flash_err %}
+{% when Some with (err) %}<div class="alert alert-error">{{ err }}</div>{% when None %}{% endmatch %}
+
+{% if is_admin %}
+<div class="grid-2">
+  <!-- Admin-only Upload Card -->
+  <section class="card">
+    <div class="card-navy-header">
+      <div>
+        <h2>{% if is_rtl %}إضافة برنامج معتمد{% else %}Upload Approved Program{% endif %}</h2>
+        <div class="card-navy-sub">
+          {% if is_rtl %}متاح للمدير فقط — يمكن لجميع المستخدمين التنزيل{% else %}Admin only — all users can download{% endif %}
+        </div>
+      </div>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+    </div>
+
+    <form method="post" action="/programs/upload" enctype="multipart/form-data">
+      <div class="form-group">
+        <label for="prog_title">{% if is_rtl %}اسم البرنامج{% else %}Program Name{% endif %}</label>
+        <input id="prog_title" name="title" type="text" required placeholder="{% if is_rtl %}مثال: Google Chrome / Office / Adobe Reader{% else %}e.g. Google Chrome / Microsoft Office{% endif %}">
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div class="form-group">
+          <label for="prog_category">{% if is_rtl %}التصنيف{% else %}Category{% endif %}</label>
+          <select id="prog_category" name="category">
+            <option value="Office & Docs">{% if is_rtl %}الأوفيس والمستندات{% else %}Office &amp; Docs{% endif %}</option>
+            <option value="PDF & Readers">{% if is_rtl %}قارئ PDF{% else %}PDF &amp; Readers{% endif %}</option>
+            <option value="Browser">{% if is_rtl %}المتصفحات{% else %}Browser{% endif %}</option>
+            <option value="Utilities">{% if is_rtl %}أدوات مساعدة{% else %}Utilities{% endif %}</option>
+            <option value="Security">{% if is_rtl %}الأمن والحماية{% else %}Security{% endif %}</option>
+            <option value="Other">{% if is_rtl %}أخرى{% else %}Other{% endif %}</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="prog_version">{% if is_rtl %}الإصدار (اختياري){% else %}Version (optional){% endif %}</label>
+          <input id="prog_version" name="version" type="text" placeholder="e.g. 2021 / 130.0">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="prog_desc">{% if is_rtl %}وصف أو ملاحظات التثبيت (اختياري){% else %}Description / Install Notes (optional){% endif %}</label>
+        <input id="prog_desc" name="description" type="text" maxlength="250" placeholder="{% if is_rtl %}مثال: نسخة 64-بت أوفلاين{% else %}e.g. 64-bit offline installer{% endif %}">
+      </div>
+
+      <div class="form-group">
+        <label for="prog_file">{% if is_rtl %}ملف التثبيت (.exe / .msi / .zip بدون حد للحجم){% else %}Installer File (.exe / .msi / .zip — no size limit){% endif %}</label>
+        <input id="prog_file" name="file" type="file" required>
+      </div>
+
+      <button type="submit" class="btn" style="width:100%;">
+        {% if is_rtl %}رفع وحفظ البرنامج{% else %}Encrypt &amp; Publish Program{% endif %}
+      </button>
+    </form>
+  </section>
+
+  <div>
+{% endif %}
+
+    <section class="card card-accent-blue">
+      <div class="card-header-flex" style="flex-wrap:wrap;">
+        <div class="card-header-title">
+          <span class="icon-badge-blue" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </span>
+          <div>
+            <div>{% if is_rtl %}مكتبة البرامج المعتمدة{% else %}Approved Software Library{% endif %}</div>
+            <div style="font-size:0.8rem;font-weight:500;color:var(--muted);">
+              {% if is_rtl %}برامج جاهزة للتنزيل والاستخدام داخل الشبكة (Office, PDF Reader, Chrome وغيرها){% else %}Official offline installers ready to download (Office, PDF Reader, Chrome &amp; more){% endif %}
+            </div>
+          </div>
+        </div>
+        <input id="program-search" type="text" oninput="filterPrograms()" placeholder="{% if is_rtl %}بحث عن برنامج...{% else %}Search programs...{% endif %}" style="width:220px;">
+      </div>
+
+      {% if programs.is_empty() %}
+      <div class="empty-state-row">
+        <p class="muted" style="margin:0;">
+          {% if is_rtl %}لا توجد برامج مرفوعة حالياً.{% else %}No programs have been published yet.{% endif %}
+        </p>
+        <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
+          <ellipse cx="48" cy="44" rx="40" ry="26" fill="#eff6ff"/>
+          <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#0b6bcb"/>
+          <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#2589eb"/>
+        </svg>
+      </div>
+      {% else %}
+      <div class="table-wrap">
+        <table id="programs-table">
+          <thead>
+            <tr>
+              <th>{% if is_rtl %}البرنامج{% else %}Program{% endif %}</th>
+              <th>{% if is_rtl %}التصنيف{% else %}Category{% endif %}</th>
+              <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+              <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+              <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in programs %}
+            <tr class="program-row" data-search="{{ p.title }} {{ p.category }} {{ p.version }} {{ p.description }} {{ p.original_filename }}">
+              <td>
+                <div style="font-weight:700;color:var(--navy);">
+                  📦 {{ p.title }}
+                  {% if !p.version.is_empty() %}
+                  <span class="badge badge-pin mono">v{{ p.version }}</span>
+                  {% endif %}
+                </div>
+                <div class="mono muted" style="font-size:0.78rem;">{{ p.original_filename }}</div>
+                {% if !p.description.is_empty() %}
+                <div style="font-size:0.8rem;color:var(--muted);margin-top:0.15rem;">{{ p.description }}</div>
+                {% endif %}
+              </td>
+              <td><span class="badge">{{ p.category }}</span></td>
+              <td class="mono">{{ p.display_size(is_rtl) }}</td>
+              <td class="mono">{{ p.download_count }}</td>
+              <td>
+                <div class="actions-row">
+                  <a class="btn btn-primary btn-sm" href="/programs/{{ p.id }}/download">
+                    {% if is_rtl %}تنزيل{% else %}Download{% endif %}
+                  </a>
+                  {% if is_admin %}
+                  <form method="post" action="/programs/{{ p.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}حذف هذا البرنامج من المكتبة؟{% else %}Remove this program from the library?{% endif %}');">
+                    <button type="submit" class="btn btn-danger btn-sm">
+                      {% if is_rtl %}حذف{% else %}Delete{% endif %}
+                    </button>
+                  </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+
+{% if is_admin %}
+  </div>
+</div>
+{% endif %}
+
+<script>
+function filterPrograms() {
+  var q = (document.getElementById('program-search').value || '').trim().toLowerCase();
+  document.querySelectorAll('#programs-table .program-row').forEach(function(row) {
+    var hay = (row.getAttribute('data-search') || '').toLowerCase();
+    row.style.display = (!q || hay.indexOf(q) !== -1) ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

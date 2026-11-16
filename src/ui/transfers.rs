@@ -4,7 +4,9 @@ use crate::{
     auth::{extract_auth_user, extract_client_ip, extract_client_mac, is_rtl_request},
     db,
     state::AppState,
-    transfer_service::{execute_download, process_multipart_upload, DownloadError, UploadError},
+    transfer_service::{
+        execute_download, process_multipart_upload_many, DownloadError, UploadError,
+    },
 };
 use askama::Template;
 use axum::{
@@ -110,14 +112,26 @@ pub async fn ui_upload_transfer(
     };
     let sender_ip = extract_client_ip(&headers, addr);
 
-    match process_multipart_upload(&state, user.id, &sender_ip, multipart).await {
-        Ok(created) => {
-            if created.is_quarantined {
-                Redirect::to(&format!("/?ok=uploaded_quarantined:{}", created.id)).into_response()
-            } else if created.security_status == "SUSPICIOUS" {
-                Redirect::to(&format!("/?ok=uploaded_suspicious:{}", created.id)).into_response()
+    match process_multipart_upload_many(&state, user.id, &sender_ip, multipart).await {
+        Ok(created_list) => {
+            if created_list.len() == 1 {
+                let created = &created_list[0];
+                if created.is_quarantined {
+                    Redirect::to(&format!("/?ok=uploaded_quarantined:{}", created.id))
+                        .into_response()
+                } else if created.security_status == "SUSPICIOUS" {
+                    Redirect::to(&format!("/?ok=uploaded_suspicious:{}", created.id))
+                        .into_response()
+                } else {
+                    Redirect::to(&format!("/?ok=uploaded:{}", created.id)).into_response()
+                }
             } else {
-                Redirect::to(&format!("/?ok=uploaded:{}", created.id)).into_response()
+                let flagged = created_list
+                    .iter()
+                    .filter(|c| c.is_quarantined || c.security_status == "SUSPICIOUS")
+                    .count();
+                Redirect::to(&format!("/?ok=uploaded_multi:{}:{}", created_list.len(), flagged))
+                    .into_response()
             }
         }
         Err(UploadError::EmptyFile | UploadError::ReadFailed(_)) => {

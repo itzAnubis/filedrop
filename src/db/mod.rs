@@ -1,9 +1,14 @@
 pub mod audit;
 pub mod drives;
+pub mod programs;
 pub mod transfers;
 pub mod users;
 
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
+pub use programs::{
+    create_program, get_program_by_id, list_programs, record_program_download, soft_delete_program,
+    NewProgram, ProgramRecord,
+};
 pub use drives::{
     create_shared_drive, create_subfolder, delete_drive_file, delete_shared_drive,
     delete_subfolder, get_drive_by_id, get_drive_file_for_download, get_drives_state_version,
@@ -197,6 +202,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     );
 
     drives::init_drive_schema(conn)?;
+    programs::init_programs_schema(conn)?;
 
     Ok(())
 }
