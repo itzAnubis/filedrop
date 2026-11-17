@@ -28,13 +28,13 @@
   <div class="alert alert-error" style="border-width:2px;">
     <strong>
       {% if info.is_quarantined %}
-        🔒 {% if is_rtl %}ملف في الحجر الأمني (Quarantined){% else %}QUARANTINED FILE — DO NOT RUN BLINDLY{% endif %}
+        🔒 {% if is_rtl %}ملف في الحجر الأمني المشفّر{% else %}QUARANTINED FILE — DO NOT RUN BLINDLY{% endif %}
       {% else %}
         ⚠ {% if is_rtl %}تحذير أمني: مؤشرات مشبوهة في الملف{% else %}SECURITY WARNING — SUSPICIOUS INDICATORS FLAGGED{% endif %}
       {% endif %}
     </strong>
     {% if !info.security_flags.is_empty() %}
-    <div style="margin-top:0.35rem;font-size:0.88rem;">{{ info.security_flags }}</div>
+    <div style="margin-top:0.35rem;font-size:0.88rem;">{{ info.display_security_flags(is_rtl) }}</div>
     {% endif %}
     <div style="margin-top:0.35rem;font-size:0.8rem;opacity:0.9;">
       {% if is_rtl %}هذا الملف مخزن ومشفّر داخل الحجر الأمني ولم يتم تشغيله على الخادم. يرجى الفحص قبل الفتح على جهازك.{% else %}This file is stored encrypted on the server and is never executed on the host PC. Scan before opening locally.{% endif %}

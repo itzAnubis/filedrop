@@ -48,6 +48,10 @@ impl TransferSummary {
     pub fn display_size(&self, is_rtl: &bool) -> String {
         format_size(self.file_size_bytes, *is_rtl)
     }
+
+    pub fn display_security_flags(&self, is_rtl: &bool) -> String {
+        crate::crypto::localize_security_flags(&self.security_flags, *is_rtl)
+    }
 }
 
 pub fn department_matches(target_department: Option<&str>, user_dept: &str) -> bool {
@@ -96,6 +100,10 @@ pub struct TransferGateInfo {
 impl TransferGateInfo {
     pub fn display_size(&self, is_rtl: &bool) -> String {
         format_size(self.file_size_bytes, *is_rtl)
+    }
+
+    pub fn display_security_flags(&self, is_rtl: &bool) -> String {
+        crate::crypto::localize_security_flags(&self.security_flags, *is_rtl)
     }
 }
 

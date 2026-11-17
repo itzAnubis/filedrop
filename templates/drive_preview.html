@@ -66,13 +66,13 @@
   <div class="alert alert-error" style="margin-top:0.85rem;margin-bottom:0;">
     <strong>
       {% if file.is_quarantined %}
-        🔒 {% if is_rtl %}ملف في الحجر الأمني (Quarantined){% else %}QUARANTINED FILE — INLINE PREVIEW DISABLED{% endif %}
+        🔒 {% if is_rtl %}ملف في الحجر الأمني المشفّر{% else %}QUARANTINED FILE — INLINE PREVIEW DISABLED{% endif %}
       {% else %}
         ⚠ {% if is_rtl %}تحذير أمني: مؤشرات مشبوهة{% else %}SECURITY WARNING — SUSPICIOUS FILE INDICATORS{% endif %}
       {% endif %}
     </strong>
     {% if !file.security_flags.is_empty() %}
-    <div style="margin-top:0.3rem;font-size:0.86rem;">{{ file.security_flags }}</div>
+    <div style="margin-top:0.3rem;font-size:0.86rem;">{{ file.display_security_flags(is_rtl) }}</div>
     {% endif %}
   </div>
   {% endif %}

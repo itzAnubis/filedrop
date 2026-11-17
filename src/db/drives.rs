@@ -139,6 +139,12 @@ pub struct DriveFileBlobInfo {
     pub created_at: String,
 }
 
+impl DriveFileBlobInfo {
+    pub fn display_security_flags(&self, is_rtl: &bool) -> String {
+        crate::crypto::localize_security_flags(&self.security_flags, *is_rtl)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DriveEventRecord {
     pub id: i64,

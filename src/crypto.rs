@@ -44,6 +44,66 @@ impl FileSecurityReport {
     }
 }
 
+/// Translates stored security flag strings into Arabic when `is_rtl` is true,
+/// so both new and existing database records render in the user's chosen language.
+pub fn localize_security_flags(raw: &str, is_rtl: bool) -> String {
+    if !is_rtl || raw.trim().is_empty() {
+        return raw.to_string();
+    }
+    raw.split(" | ")
+        .map(|part| {
+            let p = part.trim();
+            if let Some(rest) = p.strip_prefix("Quarantined executable/script (")
+                && let Some((ext_part, _)) = rest.split_once(")")
+            {
+                return format!(
+                    "ملف تنفيذي/نصي في الحجر الأمني ({}) — مخزّن ومشفّر ولا يتم تشغيله على الخادم",
+                    ext_part
+                );
+            }
+            if let Some(rest) = p.strip_prefix("Suspicious executable indicator(s): ") {
+                return format!("مؤشرات تنفيذية مشبوهة: {}", rest);
+            }
+            if let Some(rest) = p.strip_prefix("Double extension spoofing detected (")
+                && let Some(inner) = rest.strip_suffix(')')
+            {
+                return format!("تم رصد خداع امتداد مزدوج ({})", inner);
+            }
+            if let Some(rest) = p.strip_prefix("Extension mismatch: file '")
+                && let Some((ext_part, after)) = rest.split_once("' contains executable signature (")
+                && let Some((mime_part, _)) = after.split_once(')')
+            {
+                return format!(
+                    "عدم تطابق الامتداد: الملف '{}' يحتوي على توقيع تنفيذي ({}) — تم وضعه في الحجر الأمني",
+                    ext_part, mime_part
+                );
+            }
+            if p == "Windows PE (MZ) executable header detected" {
+                return "تم رصد ترويسة ملف تنفيذي لنظام ويندوز (MZ)".to_string();
+            }
+            if p == "Embedded Windows PE executable payload detected inside non-executable file" {
+                return "تم رصد حمولة تنفيذية مدمجة داخل ملف غير تنفيذي".to_string();
+            }
+            if let Some(rest) = p.strip_prefix("Suspicious script/markup pattern(s): ") {
+                return format!("أنماط برمجية/نصية مشبوهة: {}", rest);
+            }
+            if let Some(rest) = p.strip_prefix("PDF contains active/embedded action(s): ") {
+                return format!("ملف PDF يحتوي على إجراءات نشطة/مدمجة: {}", rest);
+            }
+            if p == "Office VBA macro payload (vbaProject.bin) detected" {
+                return "تم رصد وحدات ماكرو أوفيس (vbaProject.bin)".to_string();
+            }
+            if let Some(rest) = p.strip_prefix("Archive/document references executable entry (")
+                && let Some(inner) = rest.strip_suffix(')')
+            {
+                return format!("الأرشيف/المستند يشير إلى ملف تنفيذي ({})", inner);
+            }
+            p.to_string()
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 pub fn is_video_file(filename: &str, mime_type: &str) -> bool {
     if mime_type.starts_with("video/") {
         return true;

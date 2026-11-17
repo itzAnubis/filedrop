@@ -165,7 +165,7 @@
                 {% endif %}
                 <br><span class="muted mono">{{ item.mime_type }}</span>
                 {% if !item.security_flags.is_empty() %}
-                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.security_flags }}</div>
+                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
                 {% endif %}
               </td>
               <td class="mono">{{ item.display_size(is_rtl) }}</td>
@@ -238,7 +238,7 @@
                   {% endif %}
                 </span>
                 {% if !item.security_flags.is_empty() %}
-                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.security_flags }}</div>
+                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
                 {% endif %}
               </td>
               <td class="mono">

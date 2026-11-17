@@ -20,15 +20,15 @@ Use this checklist before presenting to your Team Leader so the database has rea
 
 Log in as **`admin`** (`Admin@1234`):
 
-- [ ] **Create realistic team accounts** across different departments (e.g., `IT_Systems`, `Logistics`, `Operations`, `Finance`):
+- [ x ] **Create realistic team accounts** across different departments (e.g., `IT_Systems`, `Logistics`, `Operations`, `Finance`):
   - One **Officer** account (can view `/admin/stats` & `/admin/audit`).
   - Two or three **User** accounts in different departments.
   - One **Multi-Department** user (select 2+ department checkboxes or add a new department).
-- [ ] **Workstation IP & MAC Tracking**:
+- [ x ] **Workstation IP & MAC Tracking**:
   - Verify the top navigation bar shows your `1.55.2.*` or `192.168.1.*` IP and `MAC:` badge.
   - Open `/admin/users` and confirm `Saved / Bound IP` and `MAC` columns populated automatically.
   - *(Optional demo)* Set a user's `Bound Workstation IP` to `1.55.2.*, 192.168.1.*` (wildcard subnet) or an exact IP, and verify login from an unauthorized IP is blocked.
-- [ ] **Edit / Reset Password / Disable & Enable**:
+- [ x ] **Edit / Reset Password / Disable & Enable**:
   - Click **Edit** on a test user, update their full name or departments, and save.
   - Test **Disable** → confirm they cannot log in → **Enable** again.
 
@@ -37,19 +37,19 @@ Log in as **`admin`** (`Admin@1234`):
 ## 2. Encrypted File Transfers (`/`)
 
 ### A. Visibility Modes & Multi-File Upload
-- [ ] **Specific Users Drop (with PIN + Note + Max Downloads)**:
+- [ x ] **Specific Users Drop (with PIN + Note + Max Downloads)**:
   - Upload a `.pdf` or `.txt` file, select `Specific Users`, pick 1–2 recipients, set a `PIN` (e.g. `1234`), add a `Note`, set `Max Downloads = 2`.
-- [ ] **Department Drop (Multi-Department)**:
+- [ x ] **Department Drop (Multi-Department)**:
   - Upload a file, choose `Department`, select 2 departments (e.g. `IT_Systems` + `Logistics`).
-- [ ] **Link-Only Drop**:
+- [ x ] **Link-Only Drop**:
   - Upload a file with `Any Logged-in User with Link` and copy the short link `/d/<id>`.
-- [ ] **Multi-File Upload in One Go**:
+- [ x ] **Multi-File Upload in One Go**:
   - Select **2–3 files at once** in the file picker, pick a recipient, and click **Encrypt & Upload** → confirm all files appear in **Sent Drops (Vault)** and the recipient's **Incoming Drops**.
 
 ### B. Unlimited Video Size, `.exe` Quarantine & Suspicious File Scanner
 - [ ] **Large Video Upload (No Size Limit)**:
   - Upload a video file (`.mp4` / `.mkv`, even > 250 MB) → confirm it succeeds without hitting the non-video size limit.
-- [ ] **`.exe` Quarantine (Never Executed on Server)**:
+- [ x ] **`.exe` Quarantine (Never Executed on Server)**:
   - Upload a `.exe` installer → confirm it succeeds, gets a **`QUARANTINED` (`حجر أمني`)** badge, and shows the security flag to **both the sender (Sent Vault) and receiver (Incoming Drops & `/d/<id>`)**.
 - [ ] **Suspicious Content Detection**:
   - Upload a `.txt` / `.ps1` / `.pdf` containing a suspicious pattern (e.g. `powershell -enc ...` or a double extension like `invoice.pdf.exe`) → confirm it is flagged with **`SUSPICIOUS` / `QUARANTINED`** and shows the exact detected reason on both sender and receiver screens.

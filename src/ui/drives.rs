@@ -92,6 +92,12 @@ pub struct DriveFileView {
     pub updated_at: String,
 }
 
+impl DriveFileView {
+    pub fn display_security_flags(&self, is_rtl: &bool) -> String {
+        crypto::localize_security_flags(&self.security_flags, *is_rtl)
+    }
+}
+
 /// Renders the shared drives directory listing page.
 #[derive(Template)]
 #[template(path = "drives.html")]

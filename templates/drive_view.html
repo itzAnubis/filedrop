@@ -222,7 +222,7 @@
               {% endif %}
             </div>
             {% if !f.security_flags.is_empty() %}
-            <div style="font-size:0.76rem;color:#b91c1c;font-weight:400;margin-top:0.15rem;">⚠ {{ f.security_flags }}</div>
+            <div style="font-size:0.76rem;color:#b91c1c;font-weight:400;margin-top:0.15rem;">⚠ {{ f.display_security_flags(is_rtl) }}</div>
             {% endif %}
           </td>
           <td>
