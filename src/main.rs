@@ -2780,6 +2780,13 @@ mod tests {
             assert!(db::list_programs_filtered(&conn, Some(&folder_id), None, "name_asc")
                 .unwrap()
                 .is_empty());
+
+            let logs = db::list_audit_logs(&conn, 50).unwrap();
+            assert!(logs.iter().any(|l| l.transfer_id == "PROGRAMS_PAGE" && l.action == "VIEW"));
+            assert!(logs.iter().any(|l| l.transfer_id.starts_with("PROG:") && l.action == "UPLOAD"));
+            assert!(logs.iter().any(|l| l.transfer_id.starts_with("PROG:") && l.action == "DOWNLOAD_OK"));
+            assert!(logs.iter().any(|l| l.transfer_id.starts_with("PROG_FOLDER:") && l.action == "SOFT_DELETED"));
+            assert!(db::verify_audit_chain(&conn).unwrap().is_ok());
         }
 
         let _ = fs::remove_dir_all(temp_dir);

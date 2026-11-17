@@ -102,26 +102,49 @@ pub async fn programs_page(
         Some(selected_cat.as_str())
     };
 
-    let (breadcrumbs, folders, all_folders, categories, programs) = {
+    let (breadcrumbs, folder_name, folders, all_folders, categories, programs) = {
         let conn = state.db.lock().unwrap();
-        let bc = if let Some(fid) = folder_opt {
-            if db::get_program_folder_by_id(&conn, fid)
-                .unwrap_or(None)
-                .is_none()
-            {
+        let (bc, folder_name) = if let Some(fid) = folder_opt {
+            let Some(fld) = db::get_program_folder_by_id(&conn, fid).unwrap_or(None) else {
                 return Redirect::to("/programs?err=folder_not_found").into_response();
-            }
-            db::get_program_folder_breadcrumbs(&conn, fid).unwrap_or_default()
+            };
+            (
+                db::get_program_folder_breadcrumbs(&conn, fid).unwrap_or_default(),
+                Some(fld.name),
+            )
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
         let flds = db::list_program_subfolders(&conn, folder_opt, &selected_sort).unwrap_or_default();
         let all_f = db::list_all_program_folder_options(&conn).unwrap_or_default();
         let cats = db::list_program_categories(&conn).unwrap_or_default();
         let progs =
             db::list_programs_filtered(&conn, folder_opt, cat_opt, &selected_sort).unwrap_or_default();
-        (bc, flds, all_f, cats, progs)
+
+        if !headers.contains_key("HX-Request") {
+            let (target_id, details) = match (folder_opt, folder_name.as_deref()) {
+                (Some(fid), Some(name)) => (
+                    format!("PROG_FOLDER:{}", fid),
+                    format!("Viewed Programs folder '{}'", name),
+                ),
+                _ => (
+                    "PROGRAMS_PAGE".to_string(),
+                    "Viewed Programs library".to_string(),
+                ),
+            };
+            let _ = db::log_audit_event(
+                &conn,
+                &target_id,
+                Some(user.id),
+                &client_ip,
+                "VIEW",
+                &details,
+            );
+        }
+
+        (bc, folder_name, flds, all_f, cats, progs)
     };
+    let _ = folder_name;
 
     render_html(ProgramsTemplate {
         is_rtl,
@@ -144,6 +167,7 @@ pub async fn programs_page(
 pub async fn programs_mkdir_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Form(form): Form<ProgramMkdirForm>,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
@@ -157,6 +181,7 @@ pub async fn programs_mkdir_handler(
             .into_response();
     }
 
+    let client_ip = extract_client_ip(&headers, addr);
     let parent_opt = if form.parent_id.trim().is_empty() {
         None
     } else {
@@ -174,6 +199,14 @@ pub async fn programs_mkdir_handler(
         return Redirect::to(&programs_redirect_url(parent_opt, "err", "mkdir_failed"))
             .into_response();
     }
+    let _ = db::log_audit_event(
+        &conn,
+        &format!("PROG_FOLDER:{}", new_id),
+        Some(user.id),
+        &client_ip,
+        "UPLOAD",
+        &format!("Created program folder '{}'", clean_name),
+    );
 
     Redirect::to(&programs_redirect_url(
         parent_opt,
@@ -186,6 +219,7 @@ pub async fn programs_mkdir_handler(
 pub async fn programs_folder_delete_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Path(folder_id): Path<String>,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
@@ -199,14 +233,30 @@ pub async fn programs_folder_delete_handler(
             .into_response();
     }
 
+    let client_ip = extract_client_ip(&headers, addr);
     let conn = state.db.lock().unwrap();
+    let folder_name = db::get_program_folder_by_id(&conn, &folder_id)
+        .ok()
+        .flatten()
+        .map(|f| f.name)
+        .unwrap_or_else(|| folder_id.clone());
     match db::soft_delete_program_folder(&conn, &folder_id).unwrap_or(None) {
-        Some(parent_opt) => Redirect::to(&programs_redirect_url(
-            parent_opt.as_deref(),
-            "ok",
-            "program_folder_deleted",
-        ))
-        .into_response(),
+        Some(parent_opt) => {
+            let _ = db::log_audit_event(
+                &conn,
+                &format!("PROG_FOLDER:{}", folder_id),
+                Some(user.id),
+                &client_ip,
+                "SOFT_DELETED",
+                &format!("Deleted program folder '{}' and its contents", folder_name),
+            );
+            Redirect::to(&programs_redirect_url(
+                parent_opt.as_deref(),
+                "ok",
+                "program_folder_deleted",
+            ))
+            .into_response()
+        }
         None => Redirect::to("/programs?err=folder_not_found").into_response(),
     }
 }
@@ -214,6 +264,7 @@ pub async fn programs_folder_delete_handler(
 pub async fn programs_upload_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     mut multipart: Multipart,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
@@ -227,6 +278,7 @@ pub async fn programs_upload_handler(
             .into_response();
     }
 
+    let client_ip = extract_client_ip(&headers, addr);
     let is_rtl = is_rtl_request(&headers);
     let mut folder_id = String::new();
     let mut title = String::new();
@@ -349,6 +401,20 @@ pub async fn programs_upload_handler(
             return Redirect::to(&programs_redirect_url(folder_opt, "err", "db_error"))
                 .into_response();
         }
+        let _ = db::log_audit_event(
+            &conn,
+            &format!("PROG:{}", prog_id),
+            Some(user.id),
+            &client_ip,
+            "UPLOAD",
+            &format!(
+                "Published program '{}' ({}, {} bytes, category='{}')",
+                prog_title,
+                filename,
+                file_bytes.len(),
+                category
+            ),
+        );
     }
 
     Redirect::to(&programs_redirect_url(folder_opt, "ok", "program_uploaded")).into_response()
@@ -357,18 +423,28 @@ pub async fn programs_upload_handler(
 pub async fn programs_download_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
 ) -> Response {
-    let Some(_user) = extract_auth_user(&state, &headers) else {
+    let Some(user) = extract_auth_user(&state, &headers) else {
         return Redirect::to(&format!("/login?next=/programs/{}/download", id)).into_response();
     };
 
+    let client_ip = extract_client_ip(&headers, addr);
     let prog = {
         let conn = state.db.lock().unwrap();
         let Some(p) = db::get_program_by_id(&conn, &id).unwrap_or(None) else {
             return (StatusCode::NOT_FOUND, "Program not found").into_response();
         };
         let _ = db::record_program_download(&conn, &id);
+        let _ = db::log_audit_event(
+            &conn,
+            &format!("PROG:{}", id),
+            Some(user.id),
+            &client_ip,
+            "DOWNLOAD_OK",
+            &format!("Downloaded program '{}' ({})", p.title, p.original_filename),
+        );
         p
     };
 
@@ -398,6 +474,7 @@ pub async fn programs_download_handler(
 pub async fn programs_delete_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
@@ -411,12 +488,22 @@ pub async fn programs_delete_handler(
             .into_response();
     }
 
+    let client_ip = extract_client_ip(&headers, addr);
     let conn = state.db.lock().unwrap();
-    let folder_id = db::get_program_by_id(&conn, &id)
-        .ok()
-        .flatten()
-        .and_then(|p| p.folder_id);
+    let existing = db::get_program_by_id(&conn, &id).ok().flatten();
+    let folder_id = existing.as_ref().and_then(|p| p.folder_id.clone());
+    let title = existing
+        .map(|p| p.title)
+        .unwrap_or_else(|| id.clone());
     if db::soft_delete_program(&conn, &id).unwrap_or(false) {
+        let _ = db::log_audit_event(
+            &conn,
+            &format!("PROG:{}", id),
+            Some(user.id),
+            &client_ip,
+            "SOFT_DELETED",
+            &format!("Deleted program '{}'", title),
+        );
         Redirect::to(&programs_redirect_url(
             folder_id.as_deref(),
             "ok",
