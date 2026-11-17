@@ -32,6 +32,7 @@ On first startup (when the `users` table is empty), FileDrop seeds the following
 ## Documentation
 
 - **LAN Deployment Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- **Team Leader Demo & Use-Case Checklist:** [docs/TEAM_LEADER_DEMO.md](docs/TEAM_LEADER_DEMO.md)
 - **Caddy HTTPS (`https://transfer.lan`) Setup:** [docs/CADDY_SETUP.md](docs/CADDY_SETUP.md)
 - **Build & Restart After Code Changes:** [docs/BUILD_AND_RUN.md](docs/BUILD_AND_RUN.md)
 - **Build Roadmap:** [filedrop_rust_build_roadmap.md](filedrop_rust_build_roadmap.md)
