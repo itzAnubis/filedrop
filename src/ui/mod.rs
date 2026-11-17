@@ -16,7 +16,8 @@ pub use drives::{
     folder_unlock_handler,
 };
 pub use programs::{
-    programs_delete_handler, programs_download_handler, programs_page, programs_upload_handler,
+    programs_delete_handler, programs_download_handler, programs_folder_delete_handler,
+    programs_mkdir_handler, programs_page, programs_upload_handler,
 };
 pub use transfers::{
     dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_restore_transfer,
@@ -124,6 +125,8 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "program_uploaded" => if is_rtl { "تم تشفير ورفع البرنامج إلى مكتبة البرامج بنجاح." } else { "Program encrypted and published to the Software Library." },
         "program_deleted" => if is_rtl { "تم حذف البرنامج من مكتبة البرامج." } else { "Program removed from the Software Library." },
         "program_not_found" => if is_rtl { "البرنامج غير موجود." } else { "Program not found." },
+        "program_folder_created" => if is_rtl { "تم إنشاء مجلد البرامج بنجاح." } else { "Program folder created successfully." },
+        "program_folder_deleted" => if is_rtl { "تم حذف مجلد البرامج ومحتوياته." } else { "Program folder and its contents deleted." },
         "folder_created" => if is_rtl { "تم إنشاء المجلد الفرعي بنجاح." } else { "Subfolder created successfully." },
         "folder_renamed" => if is_rtl { "تم تغيير اسم المجلد الفرعي وحفظ الاسم السابق." } else { "Subfolder renamed (previous name preserved)." },
         "folder_deleted" => if is_rtl { "تم حذف المجلد الفرعي ومحتوياته بنجاح." } else { "Subfolder and its contents deleted." },

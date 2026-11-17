@@ -1,4 +1,4 @@
-use super::{render_html, translate_flash, DashboardQuery};
+use super::{render_html, translate_flash};
 use crate::{
     auth::{extract_auth_user, extract_client_ip, is_rtl_request},
     crypto, db,
@@ -9,9 +9,27 @@ use axum::{
     extract::{ConnectInfo, Multipart, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
+    Form,
 };
+use serde::Deserialize;
 use std::{fs, net::SocketAddr};
 use uuid::Uuid;
+
+#[derive(Deserialize, Default)]
+pub struct ProgramsQuery {
+    pub ok: Option<String>,
+    pub err: Option<String>,
+    pub folder: Option<String>,
+    pub sort: Option<String>,
+    pub cat: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ProgramMkdirForm {
+    pub name: String,
+    #[serde(default)]
+    pub parent_id: String,
+}
 
 #[derive(Template)]
 #[template(path = "programs.html")]
@@ -20,16 +38,30 @@ pub struct ProgramsTemplate {
     pub client_ip: String,
     pub current_user: Option<db::UserRecord>,
     pub is_admin: bool,
+    pub current_folder_id: String,
+    pub breadcrumbs: Vec<db::ProgramBreadcrumb>,
+    pub folders: Vec<db::ProgramFolderRecord>,
+    pub all_folders: Vec<db::ProgramFolderOption>,
+    pub categories: Vec<String>,
+    pub selected_sort: String,
+    pub selected_cat: String,
     pub programs: Vec<db::ProgramRecord>,
     pub flash_ok: Option<String>,
     pub flash_err: Option<String>,
+}
+
+fn programs_redirect_url(folder_id: Option<&str>, key: &str, val: &str) -> String {
+    match folder_id.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(fid) => format!("/programs?folder={}&{}={}", fid, key, val),
+        None => format!("/programs?{}={}", key, val),
+    }
 }
 
 pub async fn programs_page(
     State(state): State<AppState>,
     headers: HeaderMap,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    Query(q): Query<DashboardQuery>,
+    Query(q): Query<ProgramsQuery>,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
         return Redirect::to("/login?next=/programs").into_response();
@@ -38,9 +70,57 @@ pub async fn programs_page(
     let client_ip = extract_client_ip(&headers, addr);
     let is_admin = user.role == "admin";
 
-    let programs = {
+    let current_folder_id = q
+        .folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string();
+    let folder_opt = if current_folder_id.is_empty() {
+        None
+    } else {
+        Some(current_folder_id.as_str())
+    };
+    let selected_sort = q
+        .sort
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("name_asc")
+        .to_string();
+    let selected_cat = q
+        .cat
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string();
+    let cat_opt = if selected_cat.is_empty() {
+        None
+    } else {
+        Some(selected_cat.as_str())
+    };
+
+    let (breadcrumbs, folders, all_folders, categories, programs) = {
         let conn = state.db.lock().unwrap();
-        db::list_programs(&conn).unwrap_or_default()
+        let bc = if let Some(fid) = folder_opt {
+            if db::get_program_folder_by_id(&conn, fid)
+                .unwrap_or(None)
+                .is_none()
+            {
+                return Redirect::to("/programs?err=folder_not_found").into_response();
+            }
+            db::get_program_folder_breadcrumbs(&conn, fid).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let flds = db::list_program_subfolders(&conn, folder_opt, &selected_sort).unwrap_or_default();
+        let all_f = db::list_all_program_folder_options(&conn).unwrap_or_default();
+        let cats = db::list_program_categories(&conn).unwrap_or_default();
+        let progs =
+            db::list_programs_filtered(&conn, folder_opt, cat_opt, &selected_sort).unwrap_or_default();
+        (bc, flds, all_f, cats, progs)
     };
 
     render_html(ProgramsTemplate {
@@ -48,10 +128,87 @@ pub async fn programs_page(
         client_ip,
         current_user: Some(user),
         is_admin,
+        current_folder_id,
+        breadcrumbs,
+        folders,
+        all_folders,
+        categories,
+        selected_sort,
+        selected_cat,
         programs,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })
+}
+
+pub async fn programs_mkdir_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<ProgramMkdirForm>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/programs").into_response();
+    };
+    if user.role != "admin" {
+        return (
+            StatusCode::FORBIDDEN,
+            "Forbidden: Only administrators can create program folders",
+        )
+            .into_response();
+    }
+
+    let parent_opt = if form.parent_id.trim().is_empty() {
+        None
+    } else {
+        Some(form.parent_id.trim())
+    };
+    let clean_name = form.name.trim();
+    if clean_name.is_empty() {
+        return Redirect::to(&programs_redirect_url(parent_opt, "err", "mkdir_failed"))
+            .into_response();
+    }
+
+    let new_id = crypto::generate_short_code(7);
+    let conn = state.db.lock().unwrap();
+    if db::create_program_folder(&conn, &new_id, parent_opt, clean_name, user.id).is_err() {
+        return Redirect::to(&programs_redirect_url(parent_opt, "err", "mkdir_failed"))
+            .into_response();
+    }
+
+    Redirect::to(&programs_redirect_url(
+        parent_opt,
+        "ok",
+        "program_folder_created",
+    ))
+    .into_response()
+}
+
+pub async fn programs_folder_delete_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(folder_id): Path<String>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/programs").into_response();
+    };
+    if user.role != "admin" {
+        return (
+            StatusCode::FORBIDDEN,
+            "Forbidden: Only administrators can delete program folders",
+        )
+            .into_response();
+    }
+
+    let conn = state.db.lock().unwrap();
+    match db::soft_delete_program_folder(&conn, &folder_id).unwrap_or(None) {
+        Some(parent_opt) => Redirect::to(&programs_redirect_url(
+            parent_opt.as_deref(),
+            "ok",
+            "program_folder_deleted",
+        ))
+        .into_response(),
+        None => Redirect::to("/programs?err=folder_not_found").into_response(),
+    }
 }
 
 pub async fn programs_upload_handler(
@@ -70,25 +227,29 @@ pub async fn programs_upload_handler(
             .into_response();
     }
 
+    let is_rtl = is_rtl_request(&headers);
+    let mut folder_id = String::new();
     let mut title = String::new();
-    let mut category = "Utilities".to_string();
+    let mut category = String::new();
     let mut version = String::new();
     let mut description = String::new();
-    let mut filename = String::new();
-    let mut file_bytes: Vec<u8> = Vec::new();
+    let mut files_to_upload: Vec<(String, Vec<u8>)> = Vec::new();
 
     while let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         match name.as_str() {
+            "folder_id" => {
+                if let Ok(v) = field.text().await {
+                    folder_id = v.trim().to_string();
+                }
+            }
             "title" => {
                 if let Ok(v) = field.text().await {
                     title = v.trim().to_string();
                 }
             }
             "category" => {
-                if let Ok(v) = field.text().await
-                    && !v.trim().is_empty()
-                {
+                if let Ok(v) = field.text().await {
                     category = v.trim().to_string();
                 }
             }
@@ -102,64 +263,95 @@ pub async fn programs_upload_handler(
                     description = v.trim().to_string();
                 }
             }
-            "file" => {
-                filename = field.file_name().unwrap_or("installer.bin").to_string();
-                if let Ok(bytes) = field.bytes().await {
-                    file_bytes = bytes.to_vec();
+            "file" | "files" => {
+                let fname = field.file_name().unwrap_or("installer.bin").to_string();
+                if let Ok(bytes) = field.bytes().await
+                    && !bytes.is_empty()
+                {
+                    files_to_upload.push((fname, bytes.to_vec()));
                 }
             }
             _ => {}
         }
     }
 
-    if file_bytes.is_empty() {
-        return Redirect::to("/programs?err=empty_file").into_response();
-    }
-    if title.is_empty() {
-        title = filename.clone();
-    }
-
-    let Ok(report) = crypto::inspect_file_security(&filename, &file_bytes) else {
-        return Redirect::to("/programs?err=blocked_file").into_response();
+    let folder_opt = if folder_id.is_empty() {
+        None
+    } else {
+        Some(folder_id.as_str())
     };
 
-    let sha256_hash = crypto::sha256_hex(&file_bytes);
-    let Ok((ciphertext, nonce_hex)) = crypto::encrypt_bytes(&file_bytes, &state.master_key) else {
-        return Redirect::to("/programs?err=encrypt_failed").into_response();
-    };
-
-    let blob_name = format!("prog_{}.enc", Uuid::new_v4());
-    let blob_path = state.blob_dir.join(&blob_name);
-    if fs::write(&blob_path, &ciphertext).is_err() {
-        return Redirect::to("/programs?err=disk_error").into_response();
+    if files_to_upload.is_empty() {
+        return Redirect::to(&programs_redirect_url(folder_opt, "err", "empty_file"))
+            .into_response();
     }
 
-    let prog_id = crypto::generate_short_code(7);
-    let conn = state.db.lock().unwrap();
-    if db::create_program(
-        &conn,
-        &db::NewProgram {
-            id: &prog_id,
-            title: &title,
-            category: &category,
-            version: &version,
-            description: &description,
-            original_filename: &filename,
-            mime_type: &report.mime_type,
-            file_size_bytes: file_bytes.len() as i64,
-            stored_blob_name: &blob_name,
-            sha256_hash: &sha256_hash,
-            nonce_hex: &nonce_hex,
-            uploaded_by: user.id,
-        },
-    )
-    .is_err()
-    {
-        let _ = fs::remove_file(&blob_path);
-        return Redirect::to("/programs?err=db_error").into_response();
+    if category.is_empty() {
+        category = if is_rtl {
+            "أدوات عامة".to_string()
+        } else {
+            "Utilities".to_string()
+        };
     }
 
-    Redirect::to("/programs?ok=program_uploaded").into_response()
+    let total_files = files_to_upload.len();
+    for (idx, (filename, file_bytes)) in files_to_upload.into_iter().enumerate() {
+        let prog_title = if total_files == 1 && !title.is_empty() {
+            title.clone()
+        } else if !title.is_empty() && total_files > 1 {
+            format!("{} ({})", title, idx + 1)
+        } else {
+            filename.clone()
+        };
+
+        let Ok(report) = crypto::inspect_file_security(&filename, &file_bytes) else {
+            return Redirect::to(&programs_redirect_url(folder_opt, "err", "blocked_file"))
+                .into_response();
+        };
+
+        let sha256_hash = crypto::sha256_hex(&file_bytes);
+        let Ok((ciphertext, nonce_hex)) = crypto::encrypt_bytes(&file_bytes, &state.master_key)
+        else {
+            return Redirect::to(&programs_redirect_url(folder_opt, "err", "encrypt_failed"))
+                .into_response();
+        };
+
+        let blob_name = format!("prog_{}.enc", Uuid::new_v4());
+        let blob_path = state.blob_dir.join(&blob_name);
+        if fs::write(&blob_path, &ciphertext).is_err() {
+            return Redirect::to(&programs_redirect_url(folder_opt, "err", "disk_error"))
+                .into_response();
+        }
+
+        let prog_id = crypto::generate_short_code(7);
+        let conn = state.db.lock().unwrap();
+        if db::create_program(
+            &conn,
+            &db::NewProgram {
+                id: &prog_id,
+                folder_id: folder_opt,
+                title: &prog_title,
+                category: &category,
+                version: &version,
+                description: &description,
+                original_filename: &filename,
+                mime_type: &report.mime_type,
+                file_size_bytes: file_bytes.len() as i64,
+                stored_blob_name: &blob_name,
+                sha256_hash: &sha256_hash,
+                nonce_hex: &nonce_hex,
+                uploaded_by: user.id,
+            },
+        )
+        .is_err()
+        {
+            let _ = fs::remove_file(&blob_path);
+            return Redirect::to(&programs_redirect_url(folder_opt, "err", "db_error"))
+                .into_response();
+        }
+    }
+
+    Redirect::to(&programs_redirect_url(folder_opt, "ok", "program_uploaded")).into_response()
 }
 
 pub async fn programs_download_handler(
@@ -220,8 +412,17 @@ pub async fn programs_delete_handler(
     }
 
     let conn = state.db.lock().unwrap();
+    let folder_id = db::get_program_by_id(&conn, &id)
+        .ok()
+        .flatten()
+        .and_then(|p| p.folder_id);
     if db::soft_delete_program(&conn, &id).unwrap_or(false) {
-        Redirect::to("/programs?ok=program_deleted").into_response()
+        Redirect::to(&programs_redirect_url(
+            folder_id.as_deref(),
+            "ok",
+            "program_deleted",
+        ))
+        .into_response()
     } else {
         Redirect::to("/programs?err=program_not_found").into_response()
     }

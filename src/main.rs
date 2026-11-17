@@ -56,8 +56,10 @@ fn build_router_with_limit(state: AppState) -> Router {
         .route("/drives/{id}/files/{file_id}/inline", get(ui::drive_file_inline_handler))
         .route("/drives/{id}/files/{file_id}/download", get(ui::drive_file_download_handler))
         .route("/drives/{id}/files/{file_id}/delete", post(ui::drive_file_delete_handler))
-        // Software / Programs Library (Admin upload/delete, all users download)
+        // Software / Programs Library (Admin upload/delete/folders, all users browse & download)
         .route("/programs", get(ui::programs_page))
+        .route("/programs/mkdir", post(ui::programs_mkdir_handler))
+        .route("/programs/folder/{id}/delete", post(ui::programs_folder_delete_handler))
         .route("/programs/upload", post(ui::programs_upload_handler))
         .route("/programs/{id}/download", get(ui::programs_download_handler))
         .route("/programs/{id}/delete", post(ui::programs_delete_handler))
@@ -2585,7 +2587,7 @@ mod tests {
 
         let prog_id = {
             let conn = state.db.lock().unwrap();
-            let list = db::list_programs(&conn).unwrap();
+            let list = db::list_programs_filtered(&conn, None, None, "name_asc").unwrap();
             assert_eq!(list.len(), 1);
             assert_eq!(list[0].title, "Google Chrome");
             list[0].id.clone()
@@ -2627,6 +2629,7 @@ mod tests {
 
         // Admin deletes program -> succeeds
         let admin_del = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -2642,7 +2645,141 @@ mod tests {
 
         {
             let conn = state.db.lock().unwrap();
-            assert!(db::list_programs(&conn).unwrap().is_empty());
+            assert!(db::list_programs_filtered(&conn, None, None, "name_asc")
+                .unwrap()
+                .is_empty());
+        }
+
+        // 3. Program Folders + Custom Category + Sorting + RBAC
+        let non_admin_mkdir = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/programs/mkdir")
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("name=Office&parent_id="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(non_admin_mkdir.status(), StatusCode::FORBIDDEN);
+
+        let admin_mkdir = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/programs/mkdir")
+                    .header("X-User-Id", admin_id.to_string())
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("name=Office+Suite&parent_id="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_mkdir.status(), StatusCode::SEE_OTHER);
+
+        let folder_id = {
+            let conn = state.db.lock().unwrap();
+            let flds = db::list_program_subfolders(&conn, None, "name_asc").unwrap();
+            assert_eq!(flds.len(), 1);
+            assert_eq!(flds[0].name, "Office Suite");
+            flds[0].id.clone()
+        };
+
+        // Upload two programs into Office Suite with custom category
+        for (ptitle, fname, payload) in [
+            ("Word 2021", "word.exe", b"MZword".as_slice()),
+            ("Excel 2021", "excel.exe", b"MZexcel_longer_payload".as_slice()),
+        ] {
+            let mut fmp = Vec::new();
+            fmp.extend_from_slice(
+                format!(
+                    "--{b}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n{fid}\r\n\
+                     --{b}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\n{t}\r\n\
+                     --{b}\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\nCustomOfficeCat\r\n\
+                     --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{f}\"\r\nContent-Type: application/octet-stream\r\n\r\n",
+                    b = boundary,
+                    fid = folder_id,
+                    t = ptitle,
+                    f = fname
+                )
+                .as_bytes(),
+            );
+            fmp.extend_from_slice(payload);
+            fmp.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+            let r = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri("/programs/upload")
+                        .header("X-User-Id", admin_id.to_string())
+                        .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                        .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                        .body(Body::from(fmp))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        }
+
+        // Verify sorting by name_desc & size_desc inside folder
+        {
+            let conn = state.db.lock().unwrap();
+            let by_name_desc =
+                db::list_programs_filtered(&conn, Some(&folder_id), Some("CustomOfficeCat"), "name_desc")
+                    .unwrap();
+            assert_eq!(by_name_desc.len(), 2);
+            assert_eq!(by_name_desc[0].title, "Word 2021");
+            assert_eq!(by_name_desc[1].title, "Excel 2021");
+
+            let by_size_desc =
+                db::list_programs_filtered(&conn, Some(&folder_id), None, "size_desc").unwrap();
+            assert_eq!(by_size_desc[0].title, "Excel 2021");
+        }
+
+        // Non-admin cannot delete folder (403); admin deletes folder and cascades to programs
+        let non_admin_fdel = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/programs/folder/{}/delete", folder_id))
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(non_admin_fdel.status(), StatusCode::FORBIDDEN);
+
+        let admin_fdel = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/programs/folder/{}/delete", folder_id))
+                    .header("X-User-Id", admin_id.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin_fdel.status(), StatusCode::SEE_OTHER);
+
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(db::list_program_subfolders(&conn, None, "name_asc").unwrap().is_empty());
+            assert!(db::list_programs_filtered(&conn, Some(&folder_id), None, "name_asc")
+                .unwrap()
+                .is_empty());
         }
 
         let _ = fs::remove_dir_all(temp_dir);

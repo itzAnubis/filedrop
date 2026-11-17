@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}البرامج المعتمدة — FileDrop{% else %}Programs — FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}مكتبة البرامج — خزنة الملفات{% else %}Programs — FileDrop{% endif %}{% endblock %}
 {% block content %}
 
 {% match flash_ok %}
@@ -9,57 +9,103 @@
 
 {% if is_admin %}
 <div class="grid-2">
-  <!-- Admin-only Upload Card -->
-  <section class="card">
-    <div class="card-navy-header">
-      <div>
-        <h2>{% if is_rtl %}إضافة برنامج معتمد{% else %}Upload Approved Program{% endif %}</h2>
-        <div class="card-navy-sub">
-          {% if is_rtl %}متاح للمدير فقط — يمكن لجميع المستخدمين التنزيل{% else %}Admin only — all users can download{% endif %}
+  <!-- Admin-only Controls Column -->
+  <div>
+    <section class="card">
+      <div class="card-navy-header">
+        <div>
+          <h2>{% if is_rtl %}إضافة برنامج معتمد{% else %}Upload Approved Program{% endif %}</h2>
+          <div class="card-navy-sub">
+            {% if is_rtl %}متاح للمدير فقط — يمكن لجميع المستخدمين التنزيل{% else %}Admin only — all users can download{% endif %}
+          </div>
         </div>
-      </div>
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-    </div>
-
-    <form method="post" action="/programs/upload" enctype="multipart/form-data">
-      <div class="form-group">
-        <label for="prog_title">{% if is_rtl %}اسم البرنامج{% else %}Program Name{% endif %}</label>
-        <input id="prog_title" name="title" type="text" required placeholder="{% if is_rtl %}مثال: Google Chrome / Office / Adobe Reader{% else %}e.g. Google Chrome / Microsoft Office{% endif %}">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+      <form method="post" action="/programs/upload" enctype="multipart/form-data">
         <div class="form-group">
-          <label for="prog_category">{% if is_rtl %}التصنيف{% else %}Category{% endif %}</label>
-          <select id="prog_category" name="category">
-            <option value="Office & Docs">{% if is_rtl %}الأوفيس والمستندات{% else %}Office &amp; Docs{% endif %}</option>
-            <option value="PDF & Readers">{% if is_rtl %}قارئ PDF{% else %}PDF &amp; Readers{% endif %}</option>
-            <option value="Browser">{% if is_rtl %}المتصفحات{% else %}Browser{% endif %}</option>
-            <option value="Utilities">{% if is_rtl %}أدوات مساعدة{% else %}Utilities{% endif %}</option>
-            <option value="Security">{% if is_rtl %}الأمن والحماية{% else %}Security{% endif %}</option>
-            <option value="Other">{% if is_rtl %}أخرى{% else %}Other{% endif %}</option>
+          <label for="prog_folder">{% if is_rtl %}المجلد المستهدف{% else %}Target Folder{% endif %}</label>
+          <select id="prog_folder" name="folder_id">
+            <option value="" {% if current_folder_id.is_empty() %}selected{% endif %}>
+              {% if is_rtl %}المجلد الرئيسي (البرامج){% else %}Root (Programs){% endif %}
+            </option>
+            {% for fopt in all_folders %}
+            <option value="{{ fopt.id }}" {% if fopt.id == current_folder_id %}selected{% endif %}>
+              📁 {{ fopt.path_label }}
+            </option>
+            {% endfor %}
           </select>
         </div>
+
         <div class="form-group">
-          <label for="prog_version">{% if is_rtl %}الإصدار (اختياري){% else %}Version (optional){% endif %}</label>
-          <input id="prog_version" name="version" type="text" placeholder="e.g. 2021 / 130.0">
+          <label for="prog_title">{% if is_rtl %}اسم البرنامج{% else %}Program Name{% endif %}</label>
+          <input id="prog_title" name="title" type="text" required placeholder="{% if is_rtl %}مثال: حزمة أوفيس أو متصفح كروم أو قارئ PDF{% else %}e.g. Google Chrome / Microsoft Office{% endif %}">
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+          <div class="form-group">
+            <label for="prog_category">{% if is_rtl %}التصنيف (اكتب تصنيفاً أو اختر){% else %}Category (type custom or pick){% endif %}</label>
+            <input id="prog_category" name="category" type="text" list="program-categories-list" placeholder="{% if is_rtl %}مثال: برامج الأوفيس{% else %}e.g. Office & Docs{% endif %}">
+            <datalist id="program-categories-list">
+              {% if is_rtl %}
+              <option value="برامج الأوفيس">
+              <option value="قارئات المستندات">
+              <option value="المتصفحات">
+              <option value="أدوات عامة">
+              <option value="الأمن والحماية">
+              <option value="تعريفات وبرامج مساعدة">
+              {% else %}
+              <option value="Office & Docs">
+              <option value="PDF & Readers">
+              <option value="Browser">
+              <option value="Utilities">
+              <option value="Security">
+              {% endif %}
+              {% for cat in categories %}
+              <option value="{{ cat }}">
+              {% endfor %}
+            </datalist>
+          </div>
+          <div class="form-group">
+            <label for="prog_version">{% if is_rtl %}الإصدار (اختياري){% else %}Version (optional){% endif %}</label>
+            <input id="prog_version" name="version" type="text" placeholder="{% if is_rtl %}مثال: ٢٠٢١ أو ١٣٠{% else %}e.g. 2021 / 130.0{% endif %}">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="prog_desc">{% if is_rtl %}وصف أو ملاحظات التثبيت (اختياري){% else %}Description / Install Notes (optional){% endif %}</label>
+          <input id="prog_desc" name="description" type="text" maxlength="250" placeholder="{% if is_rtl %}مثال: نسخة كاملة للتثبيت بدون إنترنت{% else %}e.g. 64-bit offline installer{% endif %}">
+        </div>
+
+        <div class="form-group">
+          <label for="prog_file">{% if is_rtl %}ملفات التثبيت (يمكن اختيار أكثر من ملف بدون حد للحجم){% else %}Installer File(s) (Multi-select, no size limit){% endif %}</label>
+          <input id="prog_file" name="file" type="file" multiple required>
+        </div>
+
+        <button type="submit" class="btn" style="width:100%;">
+          {% if is_rtl %}تشفير ورفع البرنامج{% else %}Encrypt &amp; Publish Program{% endif %}
+        </button>
+      </form>
+    </section>
+
+    <section class="card card-accent-mint">
+      <div class="card-header-flex">
+        <div class="card-header-title">
+          <span class="icon-badge-mint" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+          </span>
+          <span>{% if is_rtl %}إنشاء مجلد برامج جديد{% else %}Create Program Folder{% endif %}</span>
         </div>
       </div>
-
-      <div class="form-group">
-        <label for="prog_desc">{% if is_rtl %}وصف أو ملاحظات التثبيت (اختياري){% else %}Description / Install Notes (optional){% endif %}</label>
-        <input id="prog_desc" name="description" type="text" maxlength="250" placeholder="{% if is_rtl %}مثال: نسخة 64-بت أوفلاين{% else %}e.g. 64-bit offline installer{% endif %}">
-      </div>
-
-      <div class="form-group">
-        <label for="prog_file">{% if is_rtl %}ملف التثبيت (.exe / .msi / .zip بدون حد للحجم){% else %}Installer File (.exe / .msi / .zip — no size limit){% endif %}</label>
-        <input id="prog_file" name="file" type="file" required>
-      </div>
-
-      <button type="submit" class="btn" style="width:100%;">
-        {% if is_rtl %}رفع وحفظ البرنامج{% else %}Encrypt &amp; Publish Program{% endif %}
-      </button>
-    </form>
-  </section>
+      <form method="post" action="/programs/mkdir" style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+        <input type="hidden" name="parent_id" value="{{ current_folder_id }}">
+        <input type="text" name="name" required placeholder="{% if is_rtl %}مثال: حزمة أوفيس أو المتصفحات{% else %}e.g. Microsoft Office / Browsers{% endif %}" style="flex:1;min-width:170px;">
+        <button type="submit" class="btn btn-success btn-sm">
+          {% if is_rtl %}إنشاء المجلد{% else %}Create Folder{% endif %}
+        </button>
+      </form>
+    </section>
+  </div>
 
   <div>
 {% endif %}
@@ -73,17 +119,83 @@
           <div>
             <div>{% if is_rtl %}مكتبة البرامج المعتمدة{% else %}Approved Software Library{% endif %}</div>
             <div style="font-size:0.8rem;font-weight:500;color:var(--muted);">
-              {% if is_rtl %}برامج جاهزة للتنزيل والاستخدام داخل الشبكة (Office, PDF Reader, Chrome وغيرها){% else %}Official offline installers ready to download (Office, PDF Reader, Chrome &amp; more){% endif %}
+              {% if is_rtl %}مجلدات وبرامج جاهزة للتنزيل والاستخدام داخل الشبكة{% else %}Organized folders &amp; offline installers ready to download{% endif %}
             </div>
           </div>
         </div>
-        <input id="program-search" type="text" oninput="filterPrograms()" placeholder="{% if is_rtl %}بحث عن برنامج...{% else %}Search programs...{% endif %}" style="width:220px;">
+
+        <form method="get" action="/programs" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+          {% if !current_folder_id.is_empty() %}
+          <input type="hidden" name="folder" value="{{ current_folder_id }}">
+          {% endif %}
+          <select name="sort" onchange="this.form.submit()" aria-label="{% if is_rtl %}ترتيب حسب{% else %}Sort by{% endif %}" style="width:auto;min-width:155px;">
+            <option value="name_asc" {% if selected_sort == "name_asc" %}selected{% endif %}>{% if is_rtl %}ترتيب: الاسم (أ - ي){% else %}Sort: Name (A - Z){% endif %}</option>
+            <option value="name_desc" {% if selected_sort == "name_desc" %}selected{% endif %}>{% if is_rtl %}ترتيب: الاسم (ي - أ){% else %}Sort: Name (Z - A){% endif %}</option>
+            <option value="newest" {% if selected_sort == "newest" %}selected{% endif %}>{% if is_rtl %}ترتيب: الأحدث{% else %}Sort: Newest{% endif %}</option>
+            <option value="oldest" {% if selected_sort == "oldest" %}selected{% endif %}>{% if is_rtl %}ترتيب: الأقدم{% else %}Sort: Oldest{% endif %}</option>
+            <option value="downloads_desc" {% if selected_sort == "downloads_desc" %}selected{% endif %}>{% if is_rtl %}ترتيب: الأكثر تنزيلاً{% else %}Sort: Most Downloaded{% endif %}</option>
+            <option value="size_desc" {% if selected_sort == "size_desc" %}selected{% endif %}>{% if is_rtl %}ترتيب: الأكبر حجماً{% else %}Sort: Largest Size{% endif %}</option>
+            <option value="size_asc" {% if selected_sort == "size_asc" %}selected{% endif %}>{% if is_rtl %}ترتيب: الأصغر حجماً{% else %}Sort: Smallest Size{% endif %}</option>
+            <option value="category" {% if selected_sort == "category" %}selected{% endif %}>{% if is_rtl %}ترتيب: التصنيف{% else %}Sort: Category{% endif %}</option>
+          </select>
+
+          <select name="cat" onchange="this.form.submit()" aria-label="{% if is_rtl %}التصنيف{% else %}Category{% endif %}" style="width:auto;min-width:140px;">
+            <option value="">{% if is_rtl %}كل التصنيفات{% else %}All Categories{% endif %}</option>
+            {% for cat in categories %}
+            <option value="{{ cat }}" {% if cat.as_str() == selected_cat %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+          </select>
+
+          <input id="program-search" type="text" oninput="filterPrograms()" placeholder="{% if is_rtl %}بحث في البرامج...{% else %}Search programs...{% endif %}" style="width:185px;">
+        </form>
       </div>
 
+      <!-- Breadcrumbs -->
+      <div style="margin-bottom:1rem;padding:0.45rem 0.75rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:0.86rem;display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
+        <a href="/programs?sort={{ selected_sort }}{% if !selected_cat.is_empty() %}&cat={{ selected_cat }}{% endif %}" style="font-weight:700;">
+          🏠 {% if is_rtl %}المجلد الرئيسي للبرامج{% else %}Programs Root{% endif %}
+        </a>
+        {% for bc in breadcrumbs %}
+        <span style="color:var(--muted);">/</span>
+        <a href="/programs?folder={{ bc.id }}&sort={{ selected_sort }}{% if !selected_cat.is_empty() %}&cat={{ selected_cat }}{% endif %}" style="font-weight:700;">
+          📁 {{ bc.name }}
+        </a>
+        {% endfor %}
+      </div>
+
+      <!-- Subfolders -->
+      {% if !folders.is_empty() %}
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0.75rem;margin-bottom:1.15rem;">
+        {% for fld in folders %}
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.75rem 0.9rem;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+          <a href="/programs?folder={{ fld.id }}&sort={{ selected_sort }}{% if !selected_cat.is_empty() %}&cat={{ selected_cat }}{% endif %}" style="font-weight:700;color:var(--navy);display:flex;flex-direction:column;gap:0.1rem;min-width:0;">
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📁 {{ fld.name }}</span>
+            <span style="font-size:0.76rem;color:var(--muted);font-weight:500;">
+              {{ fld.item_count }} {% if is_rtl %}عنصر{% else %}item(s){% endif %}
+            </span>
+          </a>
+          <div class="actions-row">
+            <a class="btn btn-secondary btn-sm" href="/programs?folder={{ fld.id }}&sort={{ selected_sort }}{% if !selected_cat.is_empty() %}&cat={{ selected_cat }}{% endif %}">
+              {% if is_rtl %}فتح{% else %}Open{% endif %}
+            </a>
+            {% if is_admin %}
+            <form method="post" action="/programs/folder/{{ fld.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}حذف هذا المجلد وجميع البرامج بداخله؟{% else %}Delete this folder and all programs inside it?{% endif %}');">
+              <button type="submit" class="btn btn-danger btn-sm">
+                {% if is_rtl %}حذف{% else %}Delete{% endif %}
+              </button>
+            </form>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <!-- Programs Table -->
       {% if programs.is_empty() %}
       <div class="empty-state-row">
         <p class="muted" style="margin:0;">
-          {% if is_rtl %}لا توجد برامج مرفوعة حالياً.{% else %}No programs have been published yet.{% endif %}
+          {% if is_rtl %}لا توجد برامج في هذا المجلد حالياً.{% else %}No programs in this folder yet.{% endif %}
         </p>
         <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
           <ellipse cx="48" cy="44" rx="40" ry="26" fill="#eff6ff"/>
@@ -110,7 +222,9 @@
                 <div style="font-weight:700;color:var(--navy);">
                   📦 {{ p.title }}
                   {% if !p.version.is_empty() %}
-                  <span class="badge badge-pin mono">v{{ p.version }}</span>
+                  <span class="badge badge-pin mono">
+                    {% if is_rtl %}إصدار{% else %}v{% endif %} {{ p.version }}
+                  </span>
                   {% endif %}
                 </div>
                 <div class="mono muted" style="font-size:0.78rem;">{{ p.original_filename }}</div>

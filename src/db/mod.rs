@@ -6,8 +6,11 @@ pub mod users;
 
 pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
 pub use programs::{
-    create_program, get_program_by_id, list_programs, record_program_download, soft_delete_program,
-    NewProgram, ProgramRecord,
+    create_program, create_program_folder, get_program_by_id, get_program_folder_breadcrumbs,
+    get_program_folder_by_id, list_all_program_folder_options, list_program_categories,
+    list_program_subfolders, list_programs_filtered, record_program_download, soft_delete_program,
+    soft_delete_program_folder, NewProgram, ProgramBreadcrumb, ProgramFolderOption,
+    ProgramFolderRecord, ProgramRecord,
 };
 pub use drives::{
     create_shared_drive, create_subfolder, delete_drive_file, delete_shared_drive,
