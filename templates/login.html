@@ -1,35 +1,63 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}تسجيل الدخول - FileDrop{% else %}Login - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}تسجيل الدخول - خزنة الملفات الآمنة{% else %}Login - FileDrop Vault{% endif %}{% endblock %}
 
-{% block content %}
-<div class="card login-box">
-  <div class="card-navy-header">
-    <div>
-      <h2>{% if is_rtl %}تسجيل الدخول إلى الخزنة الآمنة{% else %}Sign in to FileDrop Vault{% endif %}</h2>
-      <div class="card-navy-sub">{% if is_rtl %}وصول مشفّر ومراقب للشبكة المحلية{% else %}Encrypted Air-Gapped LAN Access{% endif %}</div>
-    </div>
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+{% block body %}
+<div class="login-shell">
+  <div class="login-orb login-orb-1" aria-hidden="true"></div>
+  <div class="login-orb login-orb-2" aria-hidden="true"></div>
+
+  <div class="login-topbar-float">
+    <span class="pill mono">IP: {{ client_ip }}</span>
+    {% if is_rtl %}
+    <a class="pill" href="/lang/en">English</a>
+    {% else %}
+    <a class="pill" href="/lang/ar">العربية</a>
+    {% endif %}
   </div>
 
-  {% match error %}
-  {% when Some with (err) %}
-  <div class="alert alert-error">{{ err }}</div>
-  {% when None %}
-  {% endmatch %}
+  <div class="login-hero-header">
+    <div class="login-emblem" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M10.5 10V8.8a1.5 1.5 0 0 1 3 0V10"/></svg>
+    </div>
+    <h1>{% if is_rtl %}خزنة الملفات الآمنة{% else %}FileDrop Vault{% endif %}</h1>
+    <p>{% if is_rtl %}نظام تبادل وحفظ الملفات المشفّر للشبكة المحلية{% else %}Encrypted Air-Gapped LAN File Exchange{% endif %}</p>
+  </div>
 
-  <form method="post" action="/login">
-    <input type="hidden" name="next" value="{{ next_url }}">
-    <div class="form-group">
-      <label for="username">{% if is_rtl %}اسم المستخدم{% else %}Username{% endif %}</label>
-      <input id="username" name="username" type="text" required autofocus autocomplete="username">
-    </div>
-    <div class="form-group">
-      <label for="password">{% if is_rtl %}كلمة المرور{% else %}Password{% endif %}</label>
-      <input id="password" name="password" type="password" required autocomplete="current-password">
-    </div>
-    <button type="submit" class="btn" style="width:100%;">
-      {% if is_rtl %}دخول{% else %}Sign In{% endif %}
-    </button>
-  </form>
+  <div class="login-card">
+    <h2 class="login-card-title">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c5940c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span>{% if is_rtl %}تسجيل الدخول إلى النظام{% else %}Sign In to Vault{% endif %}</span>
+    </h2>
+
+    {% match error %}
+    {% when Some with (err) %}
+    <div class="alert alert-error">{{ err }}</div>
+    {% when None %}
+    {% endmatch %}
+
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next_url }}">
+
+      <div class="form-group">
+        <label for="username">{% if is_rtl %}اسم المستخدم{% else %}Username{% endif %}</label>
+        <div class="input-icon-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <input id="username" name="username" type="text" required autofocus autocomplete="username" placeholder="{% if is_rtl %}أدخل اسم المستخدم{% else %}Enter username{% endif %}">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="password">{% if is_rtl %}كلمة المرور{% else %}Password{% endif %}</label>
+        <div class="input-icon-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••">
+        </div>
+      </div>
+
+      <button type="submit" class="btn" style="width:100%;height:42px;font-size:0.95rem;margin-top:0.35rem;">
+        {% if is_rtl %}دخول آمن{% else %}Sign In{% endif %}
+      </button>
+    </form>
+  </div>
 </div>
 {% endblock %}

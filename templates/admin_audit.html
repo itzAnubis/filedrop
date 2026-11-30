@@ -1,9 +1,49 @@
 {% extends "base.html" %}
 {% block title %}{% if is_rtl %}سجل التدقيق - FileDrop{% else %}Audit Log - FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}سجل التدقيق الأمني{% else %}Security Audit Ledger{% endif %}{% endblock %}
 
 {% block content %}
-<div class="card">
-  <h2>{% if is_rtl %}سجل التدقيق غير القابل للتعديل{% else %}Tamper-Evident Audit Ledger{% endif %}</h2>
+<!-- Admin Board Scope Bar -->
+<div class="admin-scope-bar">
+  <div class="scope-tabs">
+    <a class="scope-tab" href="/admin/stats">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      <span>{% if is_rtl %}نظرة عامة{% else %}Overview Board{% endif %}</span>
+    </a>
+    <a class="scope-tab active" href="/admin/audit">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      <span>{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}</span>
+      <span class="scope-tab-count mono">{{ logs.len() }}</span>
+    </a>
+    {% match current_user %}
+    {% when Some with (u) %}
+      {% if u.role == "admin" %}
+      <a class="scope-tab" href="/admin/users">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>{% if is_rtl %}إدارة المستخدمين{% else %}Users{% endif %}</span>
+      </a>
+      {% endif %}
+    {% when None %}{% endmatch %}
+  </div>
+
+  <div class="scope-actions">
+    <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      <span>{% if is_rtl %}طباعة{% else %}Print{% endif %}</span>
+    </button>
+  </div>
+</div>
+
+<div class="card card-accent-forest">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span class="icon-badge-mint" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <span>{% if is_rtl %}سجل التدقيق غير القابل للتعديل{% else %}Tamper-Evident Audit Ledger{% endif %}</span>
+    </div>
+    <input type="search" class="filter-input" oninput="filterAuditTable(this.value)" placeholder="{% if is_rtl %}بحث في السجل (مستخدم، IP، ملف)...{% else %}Search actor, IP, details...{% endif %}">
+  </div>
 
   {% if chain_ok %}
   <div class="alert alert-ok">
@@ -15,10 +55,10 @@
   </div>
   {% endif %}
 
-  <form method="get" action="/admin/audit" style="display:flex;gap:0.5rem;align-items:center;margin-bottom:1rem;flex-wrap:wrap;">
+  <form method="get" action="/admin/audit" style="display:flex;gap:0.65rem;align-items:center;margin-bottom:0.9rem;flex-wrap:wrap;">
     <label for="action" style="margin:0;">{% if is_rtl %}تصفية حسب الإجراء:{% else %}Filter by Action:{% endif %}</label>
-    <select id="action" name="action" style="width:auto;" onchange="this.form.submit()">
-      <option value="">{% if is_rtl %}الكل{% else %}All{% endif %}</option>
+    <select id="action" name="action" style="width:auto;min-width:210px;" onchange="this.form.submit()">
+      <option value="">{% if is_rtl %}الكل{% else %}All Actions{% endif %}</option>
       <option value="UPLOAD" {% if selected_action == "UPLOAD" %}selected{% endif %}>UPLOAD</option>
       <option value="VIEW" {% if selected_action == "VIEW" %}selected{% endif %}>VIEW</option>
       <option value="DOWNLOAD_OK" {% if selected_action == "DOWNLOAD_OK" %}selected{% endif %}>DOWNLOAD_OK</option>
@@ -32,7 +72,7 @@
   </form>
 
   <div class="table-wrap">
-    <table>
+    <table id="audit-table">
       <thead>
         <tr>
           <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
@@ -55,7 +95,7 @@
           <td class="mono">
             {{ log.actor_ip }}
             {% match log.actor_mac %}
-            {% when Some with (mac) %}<br><span class="muted" style="font-size:0.78rem;">{{ mac }}</span>{% when None %}{% endmatch %}
+            {% when Some with (mac) %}<br><span class="muted" style="font-size:0.76rem;">{{ mac }}</span>{% when None %}{% endmatch %}
           </td>
           <td class="mono">{{ log.transfer_id }}</td>
           <td>{{ log.details }}</td>
@@ -66,4 +106,13 @@
     </table>
   </div>
 </div>
+
+<script>
+function filterAuditTable(q) {
+  const term = (q || '').toLowerCase().trim();
+  document.querySelectorAll('#audit-table tbody tr').forEach(tr => {
+    tr.style.display = tr.textContent.toLowerCase().includes(term) ? '' : 'none';
+  });
+}
+</script>
 {% endblock %}

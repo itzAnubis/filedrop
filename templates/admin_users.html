@@ -1,7 +1,31 @@
 {% extends "base.html" %}
 {% block title %}{% if is_rtl %}إدارة المستخدمين - FileDrop{% else %}User Management - FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}إدارة المستخدمين والصلاحيات{% else %}User Management{% endif %}{% endblock %}
 
 {% block content %}
+<!-- Admin Board Scope Bar -->
+<div class="admin-scope-bar">
+  <div class="scope-tabs">
+    <a class="scope-tab" href="/admin/stats">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      <span>{% if is_rtl %}نظرة عامة{% else %}Overview Board{% endif %}</span>
+    </a>
+    <a class="scope-tab" href="/admin/audit">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      <span>{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}</span>
+    </a>
+    <a class="scope-tab active" href="/admin/users">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>{% if is_rtl %}إدارة المستخدمين{% else %}Users{% endif %}</span>
+      <span class="scope-tab-count mono">{{ users.len() }}</span>
+    </a>
+  </div>
+
+  <div class="scope-actions">
+    <input type="search" id="user-quick-search" class="filter-input" oninput="filterUsersTable(this.value)" placeholder="{% if is_rtl %}بحث بالاسم أو القسم أو IP...{% else %}Search name, dept, IP...{% endif %}">
+  </div>
+</div>
+
 {% match flash_ok %}
 {% when Some with (msg) %}
 <div class="alert alert-ok">{{ msg }}</div>
@@ -34,9 +58,9 @@
       </div>
       <div class="form-group">
         <label>{% if is_rtl %}الأقسام (يمكن اختيار أكثر من قسم){% else %}Departments (multi-select){% endif %}</label>
-        <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.35rem;">
+        <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.35rem;">
           {% for dept in departments %}
-          <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--surface-2);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:var(--radius);font-size:0.84rem;cursor:pointer;">
+          <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:8px;font-size:0.82rem;cursor:pointer;">
             <input type="checkbox" class="create-dept-cb" value="{{ dept }}"> {{ dept }}
           </label>
           {% endfor %}
@@ -76,14 +100,15 @@
   <section class="card card-accent-blue">
     <div class="card-header-flex">
       <div class="card-header-title">
-        <span class="icon-badge-blue" aria-hidden="true">
+        <span class="icon-badge-gold" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         </span>
-        <span>{% if is_rtl %}قائمة المستخدمين{% else %}Registered Users{% endif %}</span>
+        <span>{% if is_rtl %}قائمة المستخدمين المسجلين{% else %}Registered Users{% endif %}</span>
       </div>
+      <span class="badge badge-gold mono">{{ users.len() }} {% if is_rtl %}حساب{% else %}accounts{% endif %}</span>
     </div>
     <div class="table-wrap">
-      <table>
+      <table id="users-table">
         <thead>
           <tr>
             <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
@@ -101,15 +126,15 @@
           {% for u in users %}
           <tr>
             <td class="mono">{{ u.id }}</td>
-            <td class="mono">{{ u.username }}</td>
+            <td class="mono"><strong>{{ u.username }}</strong></td>
             <td>{{ u.full_name }}</td>
-            <td style="font-size:0.84rem;">{{ u.department }}</td>
-            <td><span class="badge badge-pin">{{ u.role }}</span></td>
-            <td class="mono" style="font-size:0.82rem;">
+            <td style="font-size:0.82rem;">{{ u.department }}</td>
+            <td><span class="badge badge-gold">{{ u.role }}</span></td>
+            <td class="mono" style="font-size:0.8rem;">
               {% match u.last_ip %}{% when Some with (lip) %}<strong>{{ lip }}</strong>{% when None %}-{% endmatch %}
               {% match u.bound_ip %}{% when Some with (bip) %}<br><span class="muted">{% if is_rtl %}مقيد:{% else %}bound:{% endif %} {{ bip }}</span>{% when None %}{% endmatch %}
             </td>
-            <td class="mono" style="font-size:0.82rem;">{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}-{% endmatch %}</td>
+            <td class="mono" style="font-size:0.8rem;">{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}-{% endmatch %}</td>
             <td>
               {% if u.is_active %}
               <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
@@ -117,29 +142,31 @@
               <span class="badge badge-revoked">{% if is_rtl %}معطّل{% else %}DISABLED{% endif %}</span>
               {% endif %}
             </td>
-            <td style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                data-id="{{ u.id }}"
-                data-username="{{ u.username }}"
-                data-fullname="{{ u.full_name }}"
-                data-depts="{{ u.department }}"
-                data-role="{{ u.role }}"
-                data-ip="{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}{% endmatch %}"
-                data-mac="{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}{% endmatch %}"
-                onclick="openEditUser(this)">
-                {% if is_rtl %}تعديل{% else %}Edit{% endif %}
-              </button>
-              <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
-                <button type="submit" class="btn btn-secondary btn-sm">
-                  {% if u.is_active %}
-                    {% if is_rtl %}تعطيل{% else %}Disable{% endif %}
-                  {% else %}
-                    {% if is_rtl %}تفعيل{% else %}Enable{% endif %}
-                  {% endif %}
+            <td>
+              <div class="actions-row">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  data-id="{{ u.id }}"
+                  data-username="{{ u.username }}"
+                  data-fullname="{{ u.full_name }}"
+                  data-depts="{{ u.department }}"
+                  data-role="{{ u.role }}"
+                  data-ip="{% match u.bound_ip %}{% when Some with (ip) %}{{ ip }}{% when None %}{% endmatch %}"
+                  data-mac="{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}{% endmatch %}"
+                  onclick="openEditUser(this)">
+                  {% if is_rtl %}تعديل{% else %}Edit{% endif %}
                 </button>
-              </form>
+                <form method="post" action="/admin/users/{{ u.id }}/toggle" style="margin:0;">
+                  <button type="submit" class="btn btn-secondary btn-sm">
+                    {% if u.is_active %}
+                      {% if is_rtl %}تعطيل{% else %}Disable{% endif %}
+                    {% else %}
+                      {% if is_rtl %}تفعيل{% else %}Enable{% endif %}
+                    {% endif %}
+                  </button>
+                </form>
+              </div>
             </td>
           </tr>
           {% endfor %}
@@ -150,9 +177,9 @@
 </div>
 
 <!-- Edit User / Reset Password Panel -->
-<section class="card" id="edit-user-card" style="display:none;margin-top:1rem;border:2px solid var(--primary);">
+<section class="card card-accent-gold" id="edit-user-card" style="display:none;margin-top:1rem;border:2px solid var(--primary);">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
-    <h2 style="margin:0;">
+    <h2 style="margin:0;border:none;padding:0;">
       {% if is_rtl %}تعديل بيانات المستخدم:{% else %}Edit User:{% endif %}
       <span id="edit-username-label" class="mono"></span>
     </h2>
@@ -191,9 +218,9 @@
 
     <div class="form-group" style="margin-top:0.5rem;">
       <label>{% if is_rtl %}الأقسام (يمكن اختيار أكثر من قسم){% else %}Departments (multi-select){% endif %}</label>
-      <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.35rem;">
+      <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.35rem;">
         {% for dept in departments %}
-        <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--surface-2);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:var(--radius);font-size:0.84rem;cursor:pointer;">
+        <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:8px;font-size:0.82rem;cursor:pointer;">
           <input type="checkbox" class="edit-dept-cb" value="{{ dept }}"> {{ dept }}
         </label>
         {% endfor %}
@@ -218,6 +245,13 @@
 </section>
 
 <script>
+function filterUsersTable(q) {
+  const term = (q || '').toLowerCase().trim();
+  document.querySelectorAll('#users-table tbody tr').forEach(tr => {
+    tr.style.display = tr.textContent.toLowerCase().includes(term) ? '' : 'none';
+  });
+}
+
 function syncCreateDepts() {
   const checked = Array.from(document.querySelectorAll('.create-dept-cb:checked')).map(cb => cb.value);
   document.getElementById('create-depts-hidden').value = checked.join(',');

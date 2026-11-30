@@ -8,108 +8,181 @@
   <script src="/static/htmx.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10.5 11V9.5a1.5 1.5 0 0 1 3 0V11"/></svg>
+{% block body %}
+<div class="app-shell">
+  <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+
+  <!-- Collapsible Deep Forest-Green Side Panel -->
+  <aside class="sidebar" id="app-sidebar">
+    <button type="button" class="sidebar-collapse-btn" id="sidebar-collapse-btn" onclick="toggleSidebarCollapse()" title="{% if is_rtl %}طي / توسيع القائمة{% else %}Collapse / Expand Sidebar{% endif %}" aria-label="Toggle sidebar">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+
+    <a href="/" class="sidebar-brand">
+      <span class="sidebar-brand-icon" aria-hidden="true">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M10.5 10V8.8a1.5 1.5 0 0 1 3 0V10"/></svg>
       </span>
-      <a href="/" style="color:inherit;text-decoration:none;">{% if is_rtl %}خزنة الملفات الآمنة{% else %}FileDrop Vault{% endif %}</a>
-    </div>
+      <div class="sidebar-brand-text">
+        <span class="sidebar-brand-title">{% if is_rtl %}خزنة الملفات الآمنة{% else %}FileDrop Vault{% endif %}</span>
+        <span class="sidebar-brand-sub">{% if is_rtl %}الشبكة المحلية المشفّرة{% else %}Encrypted LAN Vault{% endif %}</span>
+      </div>
+    </a>
 
     {% match current_user %}
     {% when Some with (u) %}
-    <nav class="nav-links" id="main-nav">
-      <a href="/" data-nav="/">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <nav class="sidebar-nav" id="main-nav">
+      <div class="sidebar-section-label"><span>{% if is_rtl %}القائمة الرئيسية{% else %}Workspace{% endif %}</span></div>
+
+      <a class="sidebar-link" href="/" data-nav="/" title="{% if is_rtl %}لوحة التحكم{% else %}Dashboard{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         <span>{% if is_rtl %}لوحة التحكم{% else %}Dashboard{% endif %}</span>
       </a>
-      <a href="/drives" data-nav="/drives">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+
+      <a class="sidebar-link" href="/drives" data-nav="/drives" title="{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         <span>{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}</span>
       </a>
-      <a href="/programs" data-nav="/programs">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-        <span>{% if is_rtl %}البرامج{% else %}Programs{% endif %}</span>
+
+      <a class="sidebar-link" href="/programs" data-nav="/programs" title="{% if is_rtl %}البرامج{% else %}Programs{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>{% if is_rtl %}مكتبة البرامج{% else %}Programs{% endif %}</span>
       </a>
-      <a href="/manual" data-nav="/manual">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+
+      <a class="sidebar-link" href="/manual" data-nav="/manual" title="{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         <span>{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}</span>
       </a>
+
       {% if u.role == "admin" || u.role == "officer" %}
-      <a href="/admin/stats" data-nav="/admin/stats">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-        <span>{% if is_rtl %}الإحصائيات{% else %}Command Stats{% endif %}</span>
+      <div class="sidebar-section-label"><span>{% if is_rtl %}لوحة الإدارة{% else %}Admin Board{% endif %}</span></div>
+
+      <a class="sidebar-link" href="/admin/stats" data-nav="/admin/stats" title="{% if is_rtl %}لوحة القيادة والإحصائيات{% else %}Admin Board{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>{% if is_rtl %}لوحة الإدارة{% else %}Admin Board{% endif %}</span>
       </a>
-      <a href="/admin/audit" data-nav="/admin/audit">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+
+      <a class="sidebar-link" href="/admin/audit" data-nav="/admin/audit" title="{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
         <span>{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}</span>
       </a>
       {% endif %}
+
       {% if u.role == "admin" %}
-      <a href="/admin/users" data-nav="/admin/users">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>{% if is_rtl %}المستخدمون{% else %}Users{% endif %}</span>
+      <a class="sidebar-link" href="/admin/users" data-nav="/admin/users" title="{% if is_rtl %}إدارة المستخدمين{% else %}Users{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>{% if is_rtl %}إدارة المستخدمين{% else %}Users{% endif %}</span>
       </a>
       {% endif %}
     </nav>
+
+    <div class="sidebar-footer">
+      <div class="sidebar-user-card">
+        <div class="sidebar-user-name">{{ u.full_name }}</div>
+        <div class="sidebar-user-meta">
+          <span class="sidebar-role-pill">{{ u.role }}</span>
+          <span class="sidebar-dept-text" title="{{ u.department }}">{{ u.department }}</span>
+        </div>
+      </div>
+      <form method="post" action="/logout" style="margin:0;">
+        <button type="submit" class="sidebar-logout-btn" title="{% if is_rtl %}تسجيل الخروج{% else %}Logout{% endif %}">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>{% if is_rtl %}تسجيل الخروج{% else %}Logout{% endif %}</span>
+        </button>
+      </form>
+    </div>
     {% when None %}
-    <nav class="nav-links" id="main-nav">
-      <a href="/manual" data-nav="/manual">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+    <nav class="sidebar-nav" id="main-nav">
+      <a class="sidebar-link" href="/manual" data-nav="/manual" title="{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         <span>{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}</span>
+      </a>
+      <a class="sidebar-link" href="/login" data-nav="/login" title="{% if is_rtl %}تسجيل الدخول{% else %}Sign In{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+        <span>{% if is_rtl %}تسجيل الدخول{% else %}Sign In{% endif %}</span>
       </a>
     </nav>
     {% endmatch %}
+  </aside>
 
-    <div class="user-meta">
-      {% if is_rtl %}
-      <a class="pill" href="/lang/en">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        <span>English</span>
-      </a>
-      {% else %}
-      <a class="pill" href="/lang/ar">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        <span>العربية</span>
-      </a>
-      {% endif %}
-
-      <span class="pill mono">IP: {{ client_ip }}</span>
-
-      {% match current_user %}
-      {% when Some with (u) %}
-      {% match u.mac_address %}
-      {% when Some with (mac) %}
-      <span class="pill mono">MAC: {{ mac }}</span>
-      {% when None %}{% endmatch %}
-      <span class="pill pill-navy">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span>{{ u.full_name }} ({{ u.department }})</span>
-      </span>
-      <form method="post" action="/logout" style="margin:0;">
-        <button type="submit" class="btn btn-secondary btn-sm">
-          {% if is_rtl %}خروج{% else %}Logout{% endif %}
+  <!-- Main Workspace Column -->
+  <div class="app-workspace">
+    <header class="app-topbar">
+      <div class="topbar-start">
+        <button type="button" class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Open menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-      </form>
-      {% when None %}
-      {% endmatch %}
-    </div>
-  </header>
+        <span class="live-dot" aria-hidden="true"></span>
+        <h1 class="topbar-title">{% block page_title %}{% if is_rtl %}خزنة الملفات الآمنة{% else %}FileDrop Vault{% endif %}{% endblock %}</h1>
+      </div>
 
-  <main class="container">
-    {% block content %}{% endblock %}
-  </main>
+      <div class="topbar-end">
+        <span class="pill mono">IP: {{ client_ip }}</span>
 
-  <script>
-    (function() {
-      var p = window.location.pathname;
-      document.querySelectorAll('#main-nav a[data-nav]').forEach(function(a) {
-        var target = a.getAttribute('data-nav');
-        if (target === '/' ? (p === '/' || p.startsWith('/d/')) : p.startsWith(target)) {
-          a.classList.add('active');
-        }
-      });
-    })();
-  </script>
+        {% match current_user %}
+        {% when Some with (u) %}
+        {% match u.mac_address %}
+        {% when Some with (mac) %}
+        <span class="pill mono">MAC: {{ mac }}</span>
+        {% when None %}{% endmatch %}
+        {% when None %}{% endmatch %}
+
+        {% if is_rtl %}
+        <a class="pill" href="/lang/en">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>English</span>
+        </a>
+        {% else %}
+        <a class="pill" href="/lang/ar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>العربية</span>
+        </a>
+        {% endif %}
+      </div>
+    </header>
+
+    <main class="container">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+<script>
+  (function() {
+    var p = window.location.pathname;
+    document.querySelectorAll('#main-nav a[data-nav]').forEach(function(a) {
+      var target = a.getAttribute('data-nav');
+      if (target === '/' ? (p === '/' || p.startsWith('/d/')) : p.startsWith(target)) {
+        a.classList.add('active');
+      }
+    });
+
+    var sidebar = document.getElementById('app-sidebar');
+    if (sidebar && localStorage.getItem('filedrop_sidebar_collapsed') === '1') {
+      sidebar.classList.add('collapsed');
+    }
+  })();
+
+  function toggleSidebarCollapse() {
+    var sidebar = document.getElementById('app-sidebar');
+    if (!sidebar) return;
+    sidebar.classList.toggle('collapsed');
+    localStorage.setItem('filedrop_sidebar_collapsed', sidebar.classList.contains('collapsed') ? '1' : '0');
+  }
+
+  function openMobileSidebar() {
+    var sidebar = document.getElementById('app-sidebar');
+    var backdrop = document.getElementById('sidebar-backdrop');
+    if (sidebar) sidebar.classList.add('mobile-open');
+    if (backdrop) backdrop.classList.add('open');
+  }
+
+  function closeMobileSidebar() {
+    var sidebar = document.getElementById('app-sidebar');
+    var backdrop = document.getElementById('sidebar-backdrop');
+    if (sidebar) sidebar.classList.remove('mobile-open');
+    if (backdrop) backdrop.classList.remove('open');
+  }
+</script>
+{% endblock %}
 </body>
 </html>

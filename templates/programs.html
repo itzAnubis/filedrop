@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{% if is_rtl %}مكتبة البرامج — خزنة الملفات{% else %}Programs — FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}مكتبة البرامج المعتمدة{% else %}Approved Programs Library{% endif %}{% endblock %}
 {% block content %}
 
 {% match flash_ok %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{% if is_rtl %}لوحة التحكم - FileDrop{% else %}Dashboard - FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}لوحة التحكم وإرسال الملفات{% else %}Dashboard &amp; Encrypted Transfers{% endif %}{% endblock %}
 
 {% block content %}
 {% match flash_ok %}
@@ -14,30 +15,34 @@
 {% when None %}
 {% endmatch %}
 
-<div class="grid-2">
-  <!-- Upload Drop Form -->
-  <section class="card">
-    <div class="card-navy-header">
-      <div>
-        <h2>{% if is_rtl %}إرسال ملف مشفّر جديد{% else %}Send Encrypted File{% endif %}</h2>
-        <div class="card-navy-sub">
-          {% if is_rtl %}الفيديوهات بدون حد للحجم — .exe يُوضع في الحجر الأمني المشفّر{% else %}Videos: unlimited size — .exe files are encrypted &amp; quarantined{% endif %}
-        </div>
-      </div>
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.9;flex-shrink:0;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+<!-- Top Horizontal Filter-Style Send Encrypted File Bar -->
+<section class="upload-topbar">
+  <div class="upload-topbar-head">
+    <div class="upload-topbar-title">
+      <span class="icon-badge-gold" style="width:30px;height:30px;border-radius:8px;" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+      </span>
+      <span>{% if is_rtl %}إرسال ملف مشفّر جديد{% else %}Send Encrypted File{% endif %}</span>
     </div>
-    <form method="post" action="/upload" enctype="multipart/form-data">
-      <div class="form-group">
+    <span class="upload-topbar-hint">
+      {% if is_rtl %}الفيديوهات بدون حد للحجم — .exe يُوضع في الحجر الأمني المشفّر{% else %}Videos: unlimited size — .exe files are encrypted &amp; quarantined{% endif %}
+    </span>
+  </div>
+
+  <form method="post" action="/upload" enctype="multipart/form-data">
+    <!-- Row 1: Primary Selection & Submit -->
+    <div class="upload-bar-row upload-bar-row-primary">
+      <div class="upload-bar-field">
         <label for="file">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>{% if is_rtl %}اختر الملفات (يمكنك اختيار أكثر من ملف){% else %}Select File(s) (Multi-select supported){% endif %}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>{% if is_rtl %}اختر الملفات (متعدد){% else %}Select File(s){% endif %}</span>
         </label>
         <input id="file" name="file" type="file" multiple required>
       </div>
 
-      <div class="form-group">
+      <div class="upload-bar-field">
         <label for="visibility_mode">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           <span>{% if is_rtl %}نطاق الصلاحية{% else %}Visibility Mode{% endif %}</span>
         </label>
         <select id="visibility_mode" name="visibility_mode" onchange="toggleVisibilityFields(this.value)">
@@ -47,265 +52,365 @@
         </select>
       </div>
 
-      <div class="form-group" id="recipients-group">
+      <!-- Recipients Multi-Select Dropdown -->
+      <div class="upload-bar-field" id="recipients-group">
         <label>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>{% if is_rtl %}المستلمون المصرح لهم{% else %}Allowed Recipients{% endif %}</span>
         </label>
-        <div class="checkbox-list">
-          {% for u in active_users %}
-          <label class="checkbox-item">
-            <input type="checkbox" name="recipient_ids" value="{{ u.id }}">
-            <span>{{ u.full_name }} ({{ u.department }})</span>
-          </label>
-          {% endfor %}
+        <div class="multi-dropdown" id="recipients-dropdown">
+          <button type="button" class="multi-dropdown-trigger" onclick="toggleMultiDropdown('recipients-dropdown', event)">
+            <span id="recipients-label">{% if is_rtl %}اختر المستلمين...{% else %}Select recipients...{% endif %}</span>
+            <span style="display:inline-flex;align-items:center;gap:0.35rem;">
+              <span class="count-pill mono" id="recipients-count">0</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
+          <div class="multi-dropdown-menu" onclick="event.stopPropagation()">
+            <input type="search" class="multi-dropdown-search" oninput="filterDropdownList('recipients-list', this.value)" placeholder="{% if is_rtl %}بحث عن مستخدم...{% else %}Search users...{% endif %}">
+            <div class="multi-dropdown-list" id="recipients-list">
+              {% for u in active_users %}
+              <label class="checkbox-item">
+                <input type="checkbox" name="recipient_ids" value="{{ u.id }}" onchange="updateDropdownCount('recipients')">
+                <span>{{ u.full_name }} ({{ u.department }})</span>
+              </label>
+              {% endfor %}
+            </div>
+            <div class="multi-dropdown-footer">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="clearDropdownSelection('recipients')">{% if is_rtl %}مسح{% else %}Clear{% endif %}</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="closeAllDropdowns()">{% if is_rtl %}تم{% else %}Done{% endif %}</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="form-group" id="department-group" style="display:none;">
-        <label>{% if is_rtl %}الأقسام المستهدفة (اختر قسماً أو أكثر){% else %}Target Departments (Multi-Select){% endif %}</label>
-        <div class="checkbox-list">
-          {% for dept in departments %}
-          <label class="checkbox-item">
-            <input type="checkbox" name="target_departments" value="{{ dept }}">
-            <span>{{ dept }}</span>
-          </label>
-          {% endfor %}
+      <!-- Departments Multi-Select Dropdown -->
+      <div class="upload-bar-field" id="department-group" style="display:none;">
+        <label>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+          <span>{% if is_rtl %}الأقسام المستهدفة{% else %}Target Departments{% endif %}</span>
+        </label>
+        <div class="multi-dropdown" id="departments-dropdown">
+          <button type="button" class="multi-dropdown-trigger" onclick="toggleMultiDropdown('departments-dropdown', event)">
+            <span id="departments-label">{% if is_rtl %}اختر الأقسام...{% else %}Select departments...{% endif %}</span>
+            <span style="display:inline-flex;align-items:center;gap:0.35rem;">
+              <span class="count-pill mono" id="departments-count">0</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
+          <div class="multi-dropdown-menu" onclick="event.stopPropagation()">
+            <input type="search" class="multi-dropdown-search" oninput="filterDropdownList('departments-list', this.value)" placeholder="{% if is_rtl %}بحث عن قسم...{% else %}Search departments...{% endif %}">
+            <div class="multi-dropdown-list" id="departments-list">
+              {% for dept in departments %}
+              <label class="checkbox-item">
+                <input type="checkbox" name="target_departments" value="{{ dept }}" onchange="updateDropdownCount('departments')">
+                <span>{{ dept }}</span>
+              </label>
+              {% endfor %}
+            </div>
+            <div class="multi-dropdown-footer">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="clearDropdownSelection('departments')">{% if is_rtl %}مسح{% else %}Clear{% endif %}</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="closeAllDropdowns()">{% if is_rtl %}تم{% else %}Done{% endif %}</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="form-group">
+      <!-- Link-Only Info Placeholder -->
+      <div class="upload-bar-field" id="link-only-group" style="display:none;">
+        <label>{% if is_rtl %}الوصول{% else %}Access{% endif %}</label>
+        <div style="height:38px;display:flex;align-items:center;padding:0 0.7rem;border-radius:8px;background:var(--bg);border:1.5px dashed var(--border-strong);font-size:0.8rem;font-weight:700;color:var(--muted);">
+          {% if is_rtl %}أي مستخدم مسجل لديه الرابط{% else %}Any logged-in user with link{% endif %}
+        </div>
+      </div>
+
+      <div class="upload-bar-field">
+        <button type="submit" class="btn upload-bar-submit" style="width:100%;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          <span>{% if is_rtl %}تشفير وإرسال{% else %}Encrypt &amp; Upload{% endif %}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Row 2: Optional Security & Expiry Controls -->
+    <div class="upload-bar-row upload-bar-row-secondary">
+      <div class="upload-bar-field">
         <label for="pin">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span>{% if is_rtl %}رمز PIN اختياري{% else %}Optional PIN{% endif %}</span>
         </label>
         <input id="pin" name="pin" type="password" placeholder="{% if is_rtl %}اتركه فارغاً بدون رمز{% else %}Leave blank for no PIN{% endif %}">
       </div>
 
-      <div class="form-group">
+      <div class="upload-bar-field">
         <label for="note">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span>{% if is_rtl %}ملاحظة للمستلم (اختياري){% else %}Optional Note for Recipient{% endif %}</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>{% if is_rtl %}ملاحظة للمستلم (اختياري){% else %}Optional Note{% endif %}</span>
         </label>
         <input id="note" name="note" type="text" maxlength="250" placeholder="{% if is_rtl %}مثال: برجاء المراجعة اليوم{% else %}e.g. Please review today{% endif %}">
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
-        <div class="form-group">
-          <label for="expires_in_hours">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>{% if is_rtl %}الصلاحية (ساعات){% else %}Expires (hours){% endif %}</span>
-          </label>
-          <input id="expires_in_hours" name="expires_in_hours" type="number" min="1" max="720" value="24">
-        </div>
-        <div class="form-group">
-          <label for="max_downloads">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0b6bcb" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>{% if is_rtl %}أقصى عدد تنزيلات{% else %}Max Downloads{% endif %}</span>
-          </label>
-          <input id="max_downloads" name="max_downloads" type="number" min="1" placeholder="{% if is_rtl %}غير محدود{% else %}Unlimited{% endif %}">
-        </div>
+      <div class="upload-bar-field">
+        <label for="expires_in_hours">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>{% if is_rtl %}الصلاحية (ساعات){% else %}Expires (hrs){% endif %}</span>
+        </label>
+        <input id="expires_in_hours" name="expires_in_hours" type="number" min="1" max="720" value="24">
       </div>
 
-      <button type="submit" class="btn" style="width:100%;padding:0.65rem 1rem;font-size:0.95rem;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        <span>{% if is_rtl %}تشفير وإرسال{% else %}Encrypt &amp; Upload{% endif %}</span>
-      </button>
-    </form>
+      <div class="upload-bar-field">
+        <label for="max_downloads">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>{% if is_rtl %}أقصى تنزيلات{% else %}Max Downloads{% endif %}</span>
+        </label>
+        <input id="max_downloads" name="max_downloads" type="number" min="1" placeholder="{% if is_rtl %}غير محدود{% else %}Unlimited{% endif %}">
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- Full-Width Incoming & Sent Drops (Conditional 5s Live Poll via X-State-Ver) -->
+<div id="live-dashboard-tables"
+     hx-get="/"
+     hx-trigger="every 5s [document.visibilityState === 'visible'], refreshNow"
+     hx-select="#live-dashboard-tables"
+     hx-target="#live-dashboard-tables"
+     hx-swap="outerHTML"
+     hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
+  <section class="card card-accent-blue">
+    <div class="card-header-flex">
+      <div class="card-header-title">
+        <span class="icon-badge-blue" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </span>
+        <span>{% if is_rtl %}الملفات الواردة{% else %}Incoming Drops{% endif %}</span>
+      </div>
+      <span class="badge mono">{{ inbox.len() }}</span>
+    </div>
+    {% if inbox.is_empty() %}
+    <div class="empty-state-row">
+      <p class="muted" style="margin:0;">{% if is_rtl %}لا توجد ملفات واردة نشطة حالياً.{% else %}No active incoming drops.{% endif %}</p>
+      <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
+        <ellipse cx="48" cy="44" rx="40" ry="26" fill="#eae6df"/>
+        <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#142914"/>
+        <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#1f471f"/>
+        <path d="M48 39v14m0 0-5-5m5 5 5-5" stroke="#e6b31a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+            <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+            <th>{% if is_rtl %}الحماية{% else %}Security{% endif %}</th>
+            <th>{% if is_rtl %}ينتهي{% else %}Expires{% endif %}</th>
+            <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in inbox %}
+          <tr>
+            <td>
+              <strong>{{ item.original_filename }}</strong>
+              {% if item.is_quarantined %}
+              <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
+              {% else if item.security_status == "SUSPICIOUS" %}
+              <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
+              {% endif %}
+              <br><span class="muted mono">{{ item.mime_type }}</span>
+              {% if !item.security_flags.is_empty() %}
+              <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
+              {% endif %}
+            </td>
+            <td class="mono">{{ item.display_size(is_rtl) }}</td>
+            <td>
+              {% if item.has_pin %}
+              <span class="badge badge-pin">{% if is_rtl %}رمز PIN{% else %}PIN{% endif %}</span>
+              {% else %}
+              <span class="muted">-</span>
+              {% endif %}
+            </td>
+            <td class="mono">{{ item.expires_at }}</td>
+            <td>
+              <a class="btn btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}فتح / تنزيل{% else %}Open{% endif %}</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
   </section>
 
-  <!-- Incoming & Sent Drops (Conditional 5s Live Poll via X-State-Ver) -->
-  <div id="live-dashboard-tables"
-       hx-get="/"
-       hx-trigger="every 5s [document.visibilityState === 'visible'], refreshNow"
-       hx-select="#live-dashboard-tables"
-       hx-target="#live-dashboard-tables"
-       hx-swap="outerHTML"
-       hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
-    <section class="card card-accent-blue">
-      <div class="card-header-flex">
-        <div class="card-header-title">
-          <span class="icon-badge-blue" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          </span>
-          <span>{% if is_rtl %}الملفات الواردة{% else %}Incoming Drops{% endif %}</span>
-        </div>
+  <section class="card card-accent-mint">
+    <div class="card-header-flex">
+      <div class="card-header-title">
+        <span class="icon-badge-mint" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </span>
+        <span>{% if is_rtl %}الملفات المرسلة (الخزنة){% else %}Sent Drops (Vault){% endif %}</span>
       </div>
-      {% if inbox.is_empty() %}
-      <div class="empty-state-row">
-        <p class="muted" style="margin:0;">{% if is_rtl %}لا توجد ملفات واردة نشطة حالياً.{% else %}No active incoming drops.{% endif %}</p>
-        <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="44" rx="40" ry="26" fill="#eff6ff"/>
-          <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#0b6bcb"/>
-          <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#2589eb"/>
-          <path d="M48 39v14m0 0-5-5m5 5 5-5" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      {% else %}
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
-              <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
-              <th>{% if is_rtl %}الحماية{% else %}Security{% endif %}</th>
-              <th>{% if is_rtl %}ينتهي{% else %}Expires{% endif %}</th>
-              <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for item in inbox %}
-            <tr>
-              <td>
-                <strong>{{ item.original_filename }}</strong>
-                {% if item.is_quarantined %}
-                <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
-                {% else if item.security_status == "SUSPICIOUS" %}
-                <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
-                {% endif %}
-                <br><span class="muted mono">{{ item.mime_type }}</span>
-                {% if !item.security_flags.is_empty() %}
-                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
-                {% endif %}
-              </td>
-              <td class="mono">{{ item.display_size(is_rtl) }}</td>
-              <td>
-                {% if item.has_pin %}
-                <span class="badge badge-pin">{% if is_rtl %}رمز PIN{% else %}PIN{% endif %}</span>
+      <span class="badge mono">{{ sent.len() }}</span>
+    </div>
+    {% if sent.is_empty() %}
+    <div class="empty-state-row">
+      <p class="muted" style="margin:0;">{% if is_rtl %}لم ترسل أي ملفات بعد.{% else %}You haven't sent any files yet.{% endif %}</p>
+      <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
+        <ellipse cx="48" cy="44" rx="40" ry="26" fill="#ecfdf5"/>
+        <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#059669"/>
+        <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#34d399"/>
+        <path d="M48 53V39m0 0-5 5m5-5 5 5" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+            <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+            <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
+            <th>{% if is_rtl %}إجراءات{% else %}Actions{% endif %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in sent %}
+          <tr id="sent-row-{{ item.id }}">
+            <td>
+              <strong>{{ item.original_filename }}</strong>
+              {% if item.is_quarantined %}
+              <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
+              {% else if item.security_status == "SUSPICIOUS" %}
+              <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
+              {% endif %}
+              <br>
+              <span class="short-link-box">/d/{{ item.id }}</span>
+              <span class="muted mono">
+                {% if is_rtl %}
+                  {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}أقسام{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% else %}عبر الرابط{% endif %}
                 {% else %}
-                <span class="muted">-</span>
+                  {{ item.visibility_mode }}{% if item.visibility_mode == "department" %}{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% endif %}
                 {% endif %}
-              </td>
-              <td class="mono">{{ item.expires_at }}</td>
-              <td>
-                <a class="btn btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}فتح / تنزيل{% else %}Open{% endif %}</a>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endif %}
-    </section>
-
-    <section class="card card-accent-mint">
-      <div class="card-header-flex">
-        <div class="card-header-title">
-          <span class="icon-badge-mint" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-          </span>
-          <span>{% if is_rtl %}الملفات المرسلة (الخزنة){% else %}Sent Drops (Vault){% endif %}</span>
-        </div>
-      </div>
-      {% if sent.is_empty() %}
-      <div class="empty-state-row">
-        <p class="muted" style="margin:0;">{% if is_rtl %}لم ترسل أي ملفات بعد.{% else %}You haven't sent any files yet.{% endif %}</p>
-        <svg width="78" height="62" viewBox="0 0 96 76" fill="none" aria-hidden="true">
-          <ellipse cx="48" cy="44" rx="40" ry="26" fill="#ecfdf5"/>
-          <path d="M18 24a6 6 0 0 1 6-6h16l5 6h27a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V24Z" fill="#059669"/>
-          <path d="M18 30h60v28a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V30Z" fill="#34d399"/>
-          <path d="M48 53V39m0 0-5 5m5-5 5 5" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      {% else %}
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
-              <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
-              <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
-              <th>{% if is_rtl %}إجراءات{% else %}Actions{% endif %}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for item in sent %}
-            <tr id="sent-row-{{ item.id }}">
-              <td>
-                <strong>{{ item.original_filename }}</strong>
-                {% if item.is_quarantined %}
-                <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
-                {% else if item.security_status == "SUSPICIOUS" %}
-                <span class="badge badge-archived">⚠ {% if is_rtl %}مشبوه{% else %}SUSPICIOUS{% endif %}</span>
-                {% endif %}
-                <br>
-                <span class="short-link-box">/d/{{ item.id }}</span>
-                <span class="muted mono">
-                  {% if is_rtl %}
-                    {% if item.visibility_mode == "specific_users" %}مستخدمون محددون{% else if item.visibility_mode == "department" %}أقسام{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% else %}عبر الرابط{% endif %}
-                  {% else %}
-                    {{ item.visibility_mode }}{% if item.visibility_mode == "department" %}{% match item.target_department %}{% when Some with (d) %} ({{ d }}){% when None %}{% endmatch %}{% endif %}
-                  {% endif %}
-                </span>
-                {% if !item.security_flags.is_empty() %}
-                <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
-                {% endif %}
-              </td>
-              <td class="mono">
-                {{ item.download_count }}{% match item.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}
-              </td>
-              <td>
+              </span>
+              {% if !item.security_flags.is_empty() %}
+              <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
+              {% endif %}
+            </td>
+            <td class="mono">
+              {{ item.download_count }}{% match item.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}
+            </td>
+            <td>
+              {% if item.status == "ACTIVE" %}
+              <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
+              {% else if item.status == "ARCHIVED" %}
+              <span class="badge badge-archived">{% if is_rtl %}مؤرشف{% else %}ARCHIVED{% endif %}</span>
+              {% else %}
+              <span class="badge badge-revoked">{% if is_rtl %}ملغي{% else %}REVOKED{% endif %}</span>
+              {% endif %}
+            </td>
+            <td>
+              <div class="actions-row">
+                <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</a>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="copyDropLink('{{ item.id }}', this)">
+                  {% if is_rtl %}نسخ الرابط{% else %}Copy Link{% endif %}
+                </button>
                 {% if item.status == "ACTIVE" %}
-                <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
+                <button class="btn btn-secondary btn-sm"
+                        title="{% if is_rtl %}إخفاء الملف مؤقتاً عن المستلمين مع إمكانية استعادته لاحقاً{% else %}Temporarily hide from recipients (can be restored later){% endif %}"
+                        hx-post="/d/{{ item.id }}/archive"
+                        hx-target="#sent-row-{{ item.id }}"
+                        hx-swap="outerHTML">
+                  {% if is_rtl %}أرشفة{% else %}Archive{% endif %}
+                </button>
+                <button class="btn btn-danger btn-sm"
+                        title="{% if is_rtl %}إلغاء نهائي لا يمكن التراجع عنه{% else %}Permanently revoke access (cannot be undone){% endif %}"
+                        hx-post="/d/{{ item.id }}/revoke"
+                        hx-target="#sent-row-{{ item.id }}"
+                        hx-swap="outerHTML">
+                  {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
+                </button>
                 {% else if item.status == "ARCHIVED" %}
-                <span class="badge badge-archived">{% if is_rtl %}مؤرشف{% else %}ARCHIVED{% endif %}</span>
-                {% else %}
-                <span class="badge badge-revoked">{% if is_rtl %}ملغي{% else %}REVOKED{% endif %}</span>
+                <button class="btn btn-success btn-sm"
+                        title="{% if is_rtl %}إعادة تفعيل الملف: يمدد الصلاحية +24 ساعة إذا انتهت، ويمنح تنزيلاً إضافياً (+1) إذا استُنفد الحد{% else %}Restore to ACTIVE: extends expiry +24h if expired and grants +1 download if limit was reached{% endif %}"
+                        hx-post="/d/{{ item.id }}/restore"
+                        hx-target="#sent-row-{{ item.id }}"
+                        hx-swap="outerHTML">
+                  {% if is_rtl %}استعادة{% else %}Restore{% endif %}
+                </button>
                 {% endif %}
-              </td>
-              <td>
-                <div class="actions-row">
-                  <a class="btn btn-secondary btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</a>
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="copyDropLink('{{ item.id }}', this)">
-                    {% if is_rtl %}نسخ الرابط{% else %}Copy Link{% endif %}
-                  </button>
-                  {% if item.status == "ACTIVE" %}
-                  <button class="btn btn-secondary btn-sm"
-                          title="{% if is_rtl %}إخفاء الملف مؤقتاً عن المستلمين مع إمكانية استعادته لاحقاً{% else %}Temporarily hide from recipients (can be restored later){% endif %}"
-                          hx-post="/d/{{ item.id }}/archive"
-                          hx-target="#sent-row-{{ item.id }}"
-                          hx-swap="outerHTML">
-                    {% if is_rtl %}أرشفة{% else %}Archive{% endif %}
-                  </button>
-                  <button class="btn btn-danger btn-sm"
-                          title="{% if is_rtl %}إلغاء نهائي لا يمكن التراجع عنه{% else %}Permanently revoke access (cannot be undone){% endif %}"
-                          hx-post="/d/{{ item.id }}/revoke"
-                          hx-target="#sent-row-{{ item.id }}"
-                          hx-swap="outerHTML">
-                    {% if is_rtl %}إلغاء{% else %}Revoke{% endif %}
-                  </button>
-                  {% else if item.status == "ARCHIVED" %}
-                  <button class="btn btn-success btn-sm"
-                          title="{% if is_rtl %}إعادة تفعيل الملف: يمدد الصلاحية +24 ساعة إذا انتهت، ويمنح تنزيلاً إضافياً (+1) إذا استُنفد الحد{% else %}Restore to ACTIVE: extends expiry +24h if expired and grants +1 download if limit was reached{% endif %}"
-                          hx-post="/d/{{ item.id }}/restore"
-                          hx-target="#sent-row-{{ item.id }}"
-                          hx-swap="outerHTML">
-                    {% if is_rtl %}استعادة{% else %}Restore{% endif %}
-                  </button>
-                  {% endif %}
-                  <button class="btn btn-secondary btn-sm"
-                          hx-post="/d/{{ item.id }}/delete"
-                          hx-target="#sent-row-{{ item.id }}"
-                          hx-swap="outerHTML">
-                    {% if is_rtl %}حذف{% else %}Delete{% endif %}
-                  </button>
-                </div>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endif %}
-    </section>
-  </div>
+                <button class="btn btn-secondary btn-sm"
+                        hx-post="/d/{{ item.id }}/delete"
+                        hx-target="#sent-row-{{ item.id }}"
+                        hx-swap="outerHTML">
+                  {% if is_rtl %}حذف{% else %}Delete{% endif %}
+                </button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
 </div>
 
 <script>
 function toggleVisibilityFields(mode) {
   document.getElementById('recipients-group').style.display = (mode === 'specific_users') ? 'block' : 'none';
   document.getElementById('department-group').style.display = (mode === 'department') ? 'block' : 'none';
+  document.getElementById('link-only-group').style.display = (mode === 'link_only') ? 'block' : 'none';
+  closeAllDropdowns();
 }
+
+function toggleMultiDropdown(id, ev) {
+  ev.stopPropagation();
+  const el = document.getElementById(id);
+  const wasOpen = el.classList.contains('open');
+  closeAllDropdowns();
+  if (!wasOpen) el.classList.add('open');
+}
+
+function closeAllDropdowns() {
+  document.querySelectorAll('.multi-dropdown.open').forEach(el => el.classList.remove('open'));
+}
+
+document.addEventListener('click', closeAllDropdowns);
+
+function filterDropdownList(listId, q) {
+  const term = (q || '').toLowerCase().trim();
+  document.querySelectorAll('#' + listId + ' .checkbox-item').forEach(item => {
+    item.style.display = item.textContent.toLowerCase().includes(term) ? '' : 'none';
+  });
+}
+
+function updateDropdownCount(kind) {
+  const listId = kind === 'recipients' ? 'recipients-list' : 'departments-list';
+  const countEl = document.getElementById(kind + '-count');
+  const labelEl = document.getElementById(kind + '-label');
+  const checked = Array.from(document.querySelectorAll('#' + listId + ' input[type="checkbox"]:checked'));
+  countEl.textContent = checked.length;
+  if (checked.length === 0) {
+    labelEl.textContent = kind === 'recipients'
+      ? '{% if is_rtl %}اختر المستلمين...{% else %}Select recipients...{% endif %}'
+      : '{% if is_rtl %}اختر الأقسام...{% else %}Select departments...{% endif %}';
+  } else if (checked.length === 1) {
+    labelEl.textContent = checked[0].nextElementSibling.textContent.trim();
+  } else {
+    labelEl.textContent = kind === 'recipients'
+      ? '{% if is_rtl %}تم اختيار {% else %}Selected {% endif %}' + checked.length + '{% if is_rtl %} مستلم{% else %} recipients{% endif %}'
+      : '{% if is_rtl %}تم اختيار {% else %}Selected {% endif %}' + checked.length + '{% if is_rtl %} قسم{% else %} departments{% endif %}';
+  }
+}
+
+function clearDropdownSelection(kind) {
+  const listId = kind === 'recipients' ? 'recipients-list' : 'departments-list';
+  document.querySelectorAll('#' + listId + ' input[type="checkbox"]').forEach(cb => { cb.checked = false; });
+  updateDropdownCount(kind);
+}
+
 function copyDropLink(id, btn) {
   const url = window.location.origin + '/d/' + id;
   const done = () => {

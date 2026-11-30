@@ -1,33 +1,175 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}لوحة الإحصائيات - FileDrop{% else %}Command Stats - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}لوحة الإدارة والإحصائيات - FileDrop{% else %}Admin Board - FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}لوحة الإدارة والقيادة{% else %}Admin Command Board{% endif %}{% endblock %}
 
 {% block content %}
-<div class="kpi-grid">
-  <div class="kpi-card">
-    <div class="kpi-label">{% if is_rtl %}إجمالي الملفات المرسلة{% else %}Total Transfers{% endif %}</div>
-    <div class="kpi-value">{{ stats.total_transfers }}</div>
-    <div class="kpi-sub">{{ stats.display_total_size(is_rtl) }}</div>
+<!-- Admin Board Scope & Quick Actions Bar -->
+<div class="admin-scope-bar">
+  <div class="scope-tabs">
+    <a class="scope-tab active" href="/admin/stats">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      <span>{% if is_rtl %}نظرة عامة{% else %}Overview Board{% endif %}</span>
+      <span class="scope-tab-count mono">{{ stats.total_transfers }}</span>
+    </a>
+    <a class="scope-tab" href="/admin/audit">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+      <span>{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}</span>
+    </a>
+    {% match current_user %}
+    {% when Some with (u) %}
+      {% if u.role == "admin" %}
+      <a class="scope-tab" href="/admin/users">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>{% if is_rtl %}إدارة المستخدمين{% else %}Users{% endif %}</span>
+      </a>
+      {% endif %}
+    {% when None %}{% endmatch %}
   </div>
-  <div class="kpi-card kpi-ok">
-    <div class="kpi-label">{% if is_rtl %}الملفات النشطة حالياً{% else %}Active Transfers{% endif %}</div>
-    <div class="kpi-value">{{ stats.active_transfers }}</div>
-    <div class="kpi-sub">{% if is_rtl %}مؤرشف: {{ stats.archived_transfers }} | ملغي: {{ stats.revoked_transfers }}{% else %}Archived: {{ stats.archived_transfers }} | Revoked: {{ stats.revoked_transfers }}{% endif %}</div>
-  </div>
-  <div class="kpi-card kpi-info">
-    <div class="kpi-label">{% if is_rtl %}إجمالي التنزيلات{% else %}Total Downloads{% endif %}</div>
-    <div class="kpi-value">{{ stats.total_downloads }}</div>
-    <div class="kpi-sub">{% if is_rtl %}عبر جميع المستخدمين{% else %}Across all users{% endif %}</div>
-  </div>
-  <div class="kpi-card kpi-danger">
-    <div class="kpi-label">{% if is_rtl %}محاولات ملفات خطرة محظورة{% else %}Blocked Malicious Files{% endif %}</div>
-    <div class="kpi-value">{{ stats.blocked_malicious }}</div>
-    <div class="kpi-sub">{% if is_rtl %}تم صدها بالفحص الأمني{% else %}Stopped by magic-byte check{% endif %}</div>
+
+  <div class="scope-actions">
+    <a class="btn btn-secondary btn-sm" href="/admin/stats">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      <span>{% if is_rtl %}تحديث{% else %}Refresh{% endif %}</span>
+    </a>
+    <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      <span>{% if is_rtl %}طباعة التقرير{% else %}Print{% endif %}</span>
+    </button>
   </div>
 </div>
 
+<!-- 3-Column Hero Gradient KPI Cards -->
+<div class="hero-kpi-grid">
+  <a class="hero-kpi-card hero-kpi-rose" href="/admin/audit?action=UPLOAD">
+    <div class="hero-kpi-top">
+      <div>
+        <div class="hero-kpi-label">{% if is_rtl %}إجمالي الملفات المرسلة{% else %}Total Transfers{% endif %}</div>
+        <div class="hero-kpi-value mono">{{ stats.total_transfers }}</div>
+      </div>
+      <span class="hero-kpi-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      </span>
+    </div>
+    <div class="hero-kpi-bottom">
+      <span class="hero-kpi-pill mono">{{ stats.display_total_size(is_rtl) }}</span>
+      <span>{% if is_rtl %}عرض السجل ←{% else %}View uploads →{% endif %}</span>
+    </div>
+  </a>
+
+  <a class="hero-kpi-card hero-kpi-emerald" href="/">
+    <div class="hero-kpi-top">
+      <div>
+        <div class="hero-kpi-label">{% if is_rtl %}الملفات النشطة حالياً{% else %}Active Transfers{% endif %}</div>
+        <div class="hero-kpi-value mono">{{ stats.active_transfers }}</div>
+      </div>
+      <span class="hero-kpi-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      </span>
+    </div>
+    <div class="hero-kpi-bottom">
+      <span class="hero-kpi-pill">{% if is_rtl %}مؤرشف: {{ stats.archived_transfers }} | ملغي: {{ stats.revoked_transfers }}{% else %}Archived: {{ stats.archived_transfers }} | Revoked: {{ stats.revoked_transfers }}{% endif %}</span>
+      <span>{% if is_rtl %}لوحة التحكم ←{% else %}Workspace →{% endif %}</span>
+    </div>
+  </a>
+
+  <a class="hero-kpi-card hero-kpi-slate" href="/admin/audit?action=DOWNLOAD_OK">
+    <div class="hero-kpi-top">
+      <div>
+        <div class="hero-kpi-label">{% if is_rtl %}إجمالي التنزيلات الناجحة{% else %}Total Downloads{% endif %}</div>
+        <div class="hero-kpi-value mono">{{ stats.total_downloads }}</div>
+      </div>
+      <span class="hero-kpi-icon" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </span>
+    </div>
+    <div class="hero-kpi-bottom">
+      <span class="hero-kpi-pill">{% if is_rtl %}عبر جميع المستخدمين{% else %}Across all users{% endif %}</span>
+      <span>{% if is_rtl %}سجل التنزيل ←{% else %}View logs →{% endif %}</span>
+    </div>
+  </a>
+</div>
+
+<!-- Section Bar + Color-Coded Status Breakdown Strip -->
+<div class="section-bar">
+  <div class="section-bar-title">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    <span>{% if is_rtl %}توزيع حالة الملفات والأمان{% else %}System Status &amp; Security Breakdown{% endif %}</span>
+  </div>
+  <span class="badge badge-gold mono">{{ stats.display_total_size(is_rtl) }}</span>
+</div>
+
+<div class="status-strip-grid">
+  <a class="status-tile status-tile-emerald" href="/">
+    <div class="status-tile-label">{% if is_rtl %}ملفات نشطة{% else %}Active{% endif %}</div>
+    <div class="status-tile-value mono">{{ stats.active_transfers }}</div>
+  </a>
+  <a class="status-tile status-tile-amber" href="/admin/audit?action=ARCHIVED_FOR_RECIPIENT">
+    <div class="status-tile-label">{% if is_rtl %}مؤرشفة{% else %}Archived{% endif %}</div>
+    <div class="status-tile-value mono">{{ stats.archived_transfers }}</div>
+  </a>
+  <a class="status-tile status-tile-red" href="/admin/audit?action=REVOKED">
+    <div class="status-tile-label">{% if is_rtl %}ملغاة{% else %}Revoked{% endif %}</div>
+    <div class="status-tile-value mono">{{ stats.revoked_transfers }}</div>
+  </a>
+  <a class="status-tile status-tile-rose" href="/admin/audit?action=BLOCKED_MALICIOUS">
+    <div class="status-tile-label">{% if is_rtl %}محاولات خطرة محظورة{% else %}Blocked Threats{% endif %}</div>
+    <div class="status-tile-value mono">{{ stats.blocked_malicious }}</div>
+  </a>
+  <div class="status-tile status-tile-sky">
+    <div class="status-tile-label">{% if is_rtl %}الأقسام النشطة{% else %}Departments{% endif %}</div>
+    <div class="status-tile-value mono">{{ dept_stats.len() }}</div>
+  </div>
+  <div class="status-tile status-tile-purple">
+    <div class="status-tile-label">{% if is_rtl %}أبرز المرسلين{% else %}Top Senders{% endif %}</div>
+    <div class="status-tile-value mono">{{ top_senders.len() }}</div>
+  </div>
+</div>
+
+<!-- Department Readiness Board + Top Senders Panel -->
 <div class="grid-2-equal">
-  <section class="card">
-    <h2>{% if is_rtl %}أكثر المرسلين نشاطاً{% else %}Top Senders{% endif %}</h2>
+  <section class="card card-accent-gold">
+    <div class="matrix-header-bar">
+      <div class="matrix-header-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+        <span>{% if is_rtl %}مصفوفة نشاط الأقسام{% else %}Department Activity Board{% endif %}</span>
+      </div>
+      <span class="badge badge-gold mono">{{ dept_stats.len() }} {% if is_rtl %}قسم{% else %}depts{% endif %}</span>
+    </div>
+
+    {% if dept_stats.is_empty() %}
+    <p class="muted">{% if is_rtl %}لا توجد بيانات أقسام بعد.{% else %}No department data yet.{% endif %}</p>
+    {% else %}
+    <div>
+      {% for d in dept_stats %}
+      <div class="matrix-row">
+        <span class="matrix-unit-pill">{{ d.department }}</span>
+        <div class="matrix-metrics">
+          <span class="matrix-chip matrix-chip-sky mono">
+            {% if is_rtl %}المستخدمون:{% else %}Users:{% endif %} {{ d.user_count }}
+          </span>
+          <span class="matrix-chip matrix-chip-emerald mono">
+            {% if is_rtl %}الملفات:{% else %}Sent:{% endif %} {{ d.files_sent }}
+          </span>
+          <span class="matrix-chip matrix-chip-amber mono">
+            {% if is_rtl %}التنزيلات:{% else %}Downloads:{% endif %} {{ d.total_downloads }}
+          </span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card card-accent-mint">
+    <div class="card-header-flex">
+      <div class="card-header-title">
+        <span class="icon-badge-mint" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        </span>
+        <span>{% if is_rtl %}أكثر المرسلين نشاطاً{% else %}Top Senders{% endif %}</span>
+      </div>
+    </div>
+
     {% if top_senders.is_empty() %}
     <p class="muted">{% if is_rtl %}لا توجد بيانات إرسال بعد.{% else %}No transfer data yet.{% endif %}</p>
     {% else %}
@@ -46,7 +188,7 @@
           {% for s in top_senders %}
           <tr>
             <td><strong>{{ s.full_name }}</strong> <span class="muted mono">({{ s.username }})</span></td>
-            <td>{{ s.department }}</td>
+            <td><span class="badge">{{ s.department }}</span></td>
             <td class="mono"><strong>{{ s.files_sent }}</strong></td>
             <td class="mono">{{ s.display_size(is_rtl) }}</td>
             <td class="mono">{{ s.total_downloads }}</td>
@@ -56,32 +198,6 @@
       </table>
     </div>
     {% endif %}
-  </section>
-
-  <section class="card">
-    <h2>{% if is_rtl %}النشاط حسب القسم{% else %}Department Breakdown{% endif %}</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>{% if is_rtl %}القسم{% else %}Department{% endif %}</th>
-            <th>{% if is_rtl %}المستخدمون{% else %}Users{% endif %}</th>
-            <th>{% if is_rtl %}الملفات المرسلة{% else %}Files Sent{% endif %}</th>
-            <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for d in dept_stats %}
-          <tr>
-            <td><strong>{{ d.department }}</strong></td>
-            <td class="mono">{{ d.user_count }}</td>
-            <td class="mono"><strong>{{ d.files_sent }}</strong></td>
-            <td class="mono">{{ d.total_downloads }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
   </section>
 </div>
 {% endblock %}
