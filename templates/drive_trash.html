@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}سلة المحذوفات - {{ drive.name }}{% else %}Recycle Bin - {{ drive.name }}{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}سلة المحذوفات - {{ drive.name }}{% else %}Recycle Bin — {{ drive.name }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card card-accent-gold" style="max-width:900px;margin:1.5rem auto;">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span class="icon-badge-gold" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+      </span>
+      <span>{% if is_rtl %}الملفات والمجلدات المحذوفة (قابلة للاستعادة){% else %}Deleted Files &amp; Folders (Restorable){% endif %}</span>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}">{% if is_rtl %}العودة للمجلد المشترك{% else %}← Back to Drive{% endif %}</a>
+  </div>
+
+  {% match flash_ok %}{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+  {% match flash_err %}{% when Some with (err) %}<div class="alert alert-error">{{ err }}</div>{% when None %}{% endmatch %}
+
+  {% if trash_folders.is_empty() && trash_files.is_empty() %}
+  <p class="muted">{% if is_rtl %}سلة المحذوفات فارغة.{% else %}Recycle Bin is empty.{% endif %}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}النوع / الاسم{% else %}Item{% endif %}</th>
+          <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+          <th>{% if is_rtl %}حذف بواسطة{% else %}Deleted By{% endif %}</th>
+          <th>{% if is_rtl %}تاريخ الحذف{% else %}Deleted At{% endif %}</th>
+          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for fld in trash_folders %}
+        <tr>
+          <td>📁 <strong>{{ fld.name }}</strong></td>
+          <td class="muted">-</td>
+          <td>{{ fld.deleted_by_name }}</td>
+          <td class="mono">{{ fld.deleted_at }}</td>
+          <td>
+            <form method="post" action="/drives/{{ drive.id }}/folder/{{ fld.id }}/restore" style="margin:0;">
+              <button type="submit" class="btn btn-success btn-sm">{% if is_rtl %}استعادة المجلد{% else %}Restore Folder{% endif %}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+        {% for fl in trash_files %}
+        <tr>
+          <td>📄 <strong>{{ fl.name }}</strong></td>
+          <td class="mono">{{ fl.display_size(is_rtl) }}</td>
+          <td>{{ fl.deleted_by_name }}</td>
+          <td class="mono">{{ fl.deleted_at }}</td>
+          <td>
+            <form method="post" action="/drives/{{ drive.id }}/files/{{ fl.id }}/restore" style="margin:0;">
+              <button type="submit" class="btn btn-success btn-sm">{% if is_rtl %}استعادة الملف{% else %}Restore File{% endif %}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

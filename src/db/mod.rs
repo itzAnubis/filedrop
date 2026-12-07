@@ -4,7 +4,9 @@ pub mod programs;
 pub mod transfers;
 pub mod users;
 
-pub use audit::{list_audit_logs, log_audit_event, verify_audit_chain, AuditLogEntry};
+#[cfg(test)]
+pub use audit::list_audit_logs;
+pub use audit::{log_audit_event, query_audit_logs, verify_audit_chain, AuditFilter, AuditLogEntry};
 pub use programs::{
     create_program, create_program_folder, get_program_by_id, get_program_folder_breadcrumbs,
     get_program_folder_by_id, list_all_program_folder_options, list_program_categories,
@@ -13,27 +15,36 @@ pub use programs::{
     ProgramFolderRecord, ProgramRecord,
 };
 pub use drives::{
-    create_shared_drive, create_subfolder, delete_drive_file, delete_shared_drive,
-    delete_subfolder, get_drive_by_id, get_drive_file_for_download, get_drives_state_version,
-    get_folder_ancestors, get_subfolder_by_id, list_accessible_drives, list_drive_events,
-    list_folder_contents, record_drive_file_download, record_drive_file_preview,
+    checkin_drive_file, checkout_drive_file, collect_folder_zip_entries,
+    collect_selected_zip_entries, create_shared_drive, create_subfolder, delete_drive_file,
+    delete_shared_drive, delete_subfolder, ensure_subfolder_path, get_drive_by_id,
+    get_drive_file_for_download, get_drive_file_version_for_download, get_drive_used_bytes,
+    get_drives_state_version, get_folder_ancestors, get_subfolder_by_id, list_accessible_drives,
+    list_all_drive_folders, list_drive_events, list_drive_file_versions, list_drive_trash,
+    list_folder_contents, move_drive_file, record_drive_file_download, record_drive_file_preview,
     record_drive_unlock_attempt, record_folder_unlock_attempt, rename_shared_drive,
-    rename_subfolder, reset_drive_lock, resolve_user_drive_role, upload_drive_file_with_security,
-    DriveBreadcrumb, DriveEventRecord, DriveFileBlobInfo, DriveFolderRecord, DriveRole,
-    SharedDriveRecord,
+    rename_subfolder, reset_drive_lock, resolve_user_drive_role, restore_drive_file,
+    restore_drive_folder, rollback_drive_file_version, search_accessible_drive_files,
+    upload_drive_file_with_security, DriveBreadcrumb, DriveEventRecord, DriveFileBlobInfo,
+    DriveFileVersionRecord, DriveFolderOption, DriveFolderRecord, DriveRole, DriveTrashFile,
+    DriveTrashFolder, DriveZipEntry, GlobalDriveHit, SharedDriveRecord,
 };
 pub use transfers::{
     archive_transfer, create_transfer, department_matches, get_command_stats,
-    get_transfer_gate_info, get_transfers_state_version, is_explicit_recipient,
-    list_department_stats, list_recipient_inbox, list_sender_vault, list_top_senders,
-    list_transfer_recipients, record_recipient_download, record_recipient_view, restore_transfer,
-    revoke_transfer, soft_delete_transfer, sync_archived_transfers, CommandStats, DepartmentStat,
-    NewTransfer, RecipientActivity, TopSenderStat, TransferGateInfo, TransferSummary,
+    get_storage_breakdown, get_transfer_gate_info, get_transfers_state_version,
+    is_explicit_recipient, list_department_stats, list_recipient_inbox, list_sender_vault,
+    list_thread_transfers, list_top_senders, list_transfer_recipients, purge_old_blobs,
+    record_recipient_download, record_recipient_view, restore_transfer, revoke_transfer,
+    soft_delete_transfer, sync_archived_transfers, CommandStats, DepartmentStat, NewTransfer,
+    RecipientActivity, StorageBreakdown, ThreadTransferItem, TopSenderStat, TransferGateInfo,
+    TransferSummary,
 };
 pub use users::{
-    count_users, create_user, create_user_with_mac, get_user_by_id, get_user_by_username,
-    list_active_users, list_departments, list_users, normalize_departments, parse_departments,
-    record_user_network_info, set_user_active, update_user_with_mac, UserRecord,
+    count_active_admins, count_users, create_user, create_user_with_mac,
+    delete_department_and_users, get_user_by_id, get_user_by_username, list_active_users,
+    list_departments, list_departments_with_counts, list_users, normalize_departments,
+    parse_departments, record_user_network_info, set_user_active, soft_delete_user,
+    update_user_password, update_user_with_mac, DepartmentInfo, UserRecord,
 };
 
 use rusqlite::{Connection, Result};
@@ -186,6 +197,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     );
     let _ = conn.execute("ALTER TABLE users ADD COLUMN last_ip TEXT", []);
     let _ = conn.execute("ALTER TABLE users ADD COLUMN mac_address TEXT", []);
+    let _ = conn.execute("ALTER TABLE users ADD COLUMN deleted_at TEXT", []);
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN sender_mac TEXT", []);
     let _ = conn.execute(
         "ALTER TABLE transfer_audit_logs ADD COLUMN actor_mac TEXT",
@@ -201,6 +213,13 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     );
     let _ = conn.execute(
         "ALTER TABLE transfers ADD COLUMN security_flags TEXT NOT NULL DEFAULT ''",
+        [],
+    );
+    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN blob_purged_at TEXT", []);
+    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN parent_transfer_id TEXT", []);
+    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN thread_id TEXT", []);
+    let _ = conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_transfers_thread ON transfers(thread_id, created_at)",
         [],
     );
 

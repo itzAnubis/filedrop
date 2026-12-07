@@ -98,6 +98,33 @@
     </a>
     {% endfor %}
   </div>
+
+  <!-- Drive Toolbar: Quota Bar + Download ZIP + Recycle Bin -->
+  <div style="display:flex;flex-wrap:wrap;gap:0.65rem;align-items:center;justify-content:space-between;margin-top:0.75rem;padding-top:0.65rem;border-top:1px solid var(--border);">
+    <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
+      <span class="badge mono">
+        {% if is_rtl %}المستخدم:{% else %}Used:{% endif %} {{ used_size_display }}
+        {% match quota_size_display %}{% when Some with (q) %} / {{ q }} ({{ quota_pct }}%){% when None %}{% endmatch %}
+      </span>
+      {% if quota_size_display.is_some() %}
+      <div style="width:140px;height:8px;background:#e2ddd3;border-radius:999px;overflow:hidden;">
+        <div style="height:100%;width:{{ quota_pct }}%;background:{% if quota_pct >= 90 %}var(--danger){% else %}var(--primary){% endif %};"></div>
+      </div>
+      {% endif %}
+    </div>
+    <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+      {% if can_download %}
+      <a class="btn btn-secondary btn-sm" href="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}/zip{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}/zip{% endif %}">
+        📦 {% if is_rtl %}تنزيل المجلد كـ ZIP{% else %}Download Folder ZIP{% endif %}
+      </a>
+      {% endif %}
+      {% if can_edit %}
+      <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/trash">
+        🗑 {% if is_rtl %}سلة المحذوفات{% else %}Recycle Bin{% endif %} ({{ trash_count }})
+      </a>
+      {% endif %}
+    </div>
+  </div>
 </div>
 
 {% if can_mkdir || can_upload %}
@@ -120,11 +147,18 @@
 
   {% if can_upload %}
   <div class="card" style="margin-bottom:0;">
-    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}رفع ملفات مشفرة (يدعم السحب والإفلات){% else %}Upload Encrypted Files (Drag & Drop){% endif %}</h3>
-    <form method="post" action="/drives/{{ drive.id }}/upload" enctype="multipart/form-data" id="drive-upload-form">
+    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}رفع ملفات أو مجلد كامل (يدعم السحب والإفلات){% else %}Upload Files or Entire Folder (Drag &amp; Drop){% endif %}</h3>
+    <form method="post" action="/drives/{{ drive.id }}/upload" enctype="multipart/form-data" id="drive-upload-form" data-upload-progress="true" data-max-upload-mb="{{ max_upload_mb }}">
       <input type="hidden" name="folder_id" value="{{ current_folder_id }}">
       <div id="dropzone" style="border:2px dashed var(--border);padding:0.75rem;border-radius:var(--radius);background:var(--surface-2);text-align:center;cursor:pointer;">
-        <input type="file" name="files" id="drive-files-input" multiple required style="width:100%;">
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;justify-content:center;">
+          <input type="file" name="files" id="drive-files-input" multiple style="flex:1;min-width:180px;">
+          <label class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer;">
+            📁 {% if is_rtl %}رفع مجلد كامل{% else %}Upload Folder{% endif %}
+            <input type="file" name="files" id="drive-folder-input" webkitdirectory directory multiple style="display:none;" onchange="if(this.files.length){ document.getElementById('drive-folder-count').textContent = this.files.length + ' {% if is_rtl %}ملف محدد{% else %}files selected{% endif %}'; }">
+          </label>
+        </div>
+        <div id="drive-folder-count" class="mono" style="font-size:0.78rem;color:var(--primary);margin-top:0.25rem;font-weight:700;"></div>
         <div style="font-size:0.8rem;color:var(--muted);margin-top:0.35rem;">
           {% if is_rtl %}رفع ملف بنفس الاسم ينشئ إصداراً جديداً تلقائياً (v2, v3...). الفيديوهات بدون حد للحجم، وملفات .exe تُحفظ في الحجر الأمني المشفّر.{% else %}Duplicate filename creates a new version (v2, v3...). Videos have no size limit; .exe files are encrypted &amp; quarantined.{% endif %}
         </div>
@@ -146,7 +180,17 @@
      hx-swap="outerHTML"
      hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
 <div class="card">
-  <h3 style="margin-top:0;">{% if is_rtl %}محتويات المجلد{% else %}Contents{% endif %}</h3>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
+    <h3 style="margin:0;">{% if is_rtl %}محتويات المجلد{% else %}Contents{% endif %}</h3>
+    {% if can_download && !files.is_empty() %}
+    <form id="zip-selected-form" method="post" action="/drives/{{ drive.id }}/download-zip" style="margin:0;display:flex;align-items:center;gap:0.45rem;">
+      <input type="hidden" name="file_ids" id="zip-selected-ids">
+      <button type="button" id="zip-selected-btn" class="btn btn-primary btn-sm" disabled onclick="submitZipSelected()">
+        📦 {% if is_rtl %}تنزيل المحدد كـ ZIP{% else %}Download Selected ZIP{% endif %} (<span id="zip-selected-count">0</span>)
+      </button>
+    </form>
+    {% endif %}
+  </div>
   {% if folders.is_empty() && files.is_empty() %}
   <p style="color:var(--muted);margin:0;">{% if is_rtl %}هذا المجلد فارغ حالياً.{% else %}This folder is currently empty.{% endif %}</p>
   {% else %}
@@ -154,6 +198,11 @@
     <table>
       <thead>
         <tr>
+          <th style="width:30px;text-align:center;">
+            {% if can_download && !files.is_empty() %}
+            <input type="checkbox" onclick="toggleAllDriveFiles(this)">
+            {% endif %}
+          </th>
           <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
           <th>{% if is_rtl %}الإصدار / النوع{% else %}Version / Type{% endif %}</th>
           <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
@@ -165,6 +214,7 @@
       <tbody>
         {% for fld in folders %}
         <tr>
+          <td></td>
           <td>
             <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
               <a href="/drives/{{ drive.id }}/folder/{{ fld.id }}" style="font-weight:700;">
@@ -188,6 +238,11 @@
               <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/folder/{{ fld.id }}">
                 {% if is_rtl %}فتح{% else %}Open{% endif %}
               </a>
+              {% if can_download && !fld.has_password %}
+              <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/folder/{{ fld.id }}/zip">
+                📦 ZIP
+              </a>
+              {% endif %}
               {% if can_edit %}
               <details style="display:inline-block;">
                 <summary class="btn btn-secondary btn-sm" style="list-style:none;">
@@ -212,9 +267,18 @@
 
         {% for f in files %}
         <tr>
+          <td style="text-align:center;">
+            {% if can_download %}
+            <input type="checkbox" class="drive-file-cb" value="{{ f.id }}" onchange="updateZipSelectedCount()">
+            {% endif %}
+          </td>
           <td style="font-weight:600;">
             <div>
               📄 {{ f.name }}
+              {% match f.checked_out_by_name %}
+              {% when Some with (holder) %}
+              <span class="badge badge-archived">✏️ {% if is_rtl %}قيد التعديل: {{ holder }}{% else %}Editing: {{ holder }}{% endif %}</span>
+              {% when None %}{% endmatch %}
               {% if f.is_quarantined %}
               <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
               {% else if f.security_status == "SUSPICIOUS" %}
@@ -226,7 +290,7 @@
             {% endif %}
           </td>
           <td>
-            <span class="badge mono">v{{ f.current_version }}</span>
+            <a class="badge mono" href="/drives/{{ drive.id }}/files/{{ f.id }}/versions" title="{% if is_rtl %}عرض سجل الإصدارات{% else %}View version history{% endif %}">v{{ f.current_version }}</a>
             <span style="font-size:0.78rem;color:var(--muted);">{{ f.mime_type }}</span>
           </td>
           <td class="mono" style="font-size:0.84rem;">{{ f.size_display }}</td>
@@ -242,7 +306,41 @@
                 {% if is_rtl %}تنزيل{% else %}Download{% endif %}
               </a>
               {% endif %}
+              <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/versions">
+                {% if is_rtl %}الإصدارات{% else %}History{% endif %}
+              </a>
+              {% if can_upload %}
+                {% match f.checked_out_by %}
+                {% when Some with (holder_id) %}
+                  {% if *holder_id == current_user_id || can_manage %}
+                  <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/checkin" style="margin:0;">
+                    <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
+                    <button type="submit" class="btn btn-success btn-sm">{% if is_rtl %}إنهاء التعديل{% else %}Check In{% endif %}</button>
+                  </form>
+                  {% endif %}
+                {% when None %}
+                  <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/checkout" style="margin:0;">
+                    <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
+                    <button type="submit" class="btn btn-secondary btn-sm">{% if is_rtl %}حجز للتعديل{% else %}Check Out{% endif %}</button>
+                  </form>
+                {% endmatch %}
+              {% endif %}
               {% if can_edit %}
+              <details style="display:inline-block;">
+                <summary class="btn btn-secondary btn-sm" style="list-style:none;">
+                  {% if is_rtl %}نقل{% else %}Move{% endif %}
+                </summary>
+                <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/move" style="display:flex;gap:0.3rem;margin-top:0.35rem;align-items:center;">
+                  <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
+                  <select name="dest_folder_id" style="width:150px;padding:0.2rem 0.35rem;font-size:0.8rem;">
+                    <option value="">🏠 {% if is_rtl %}الجذر{% else %}Drive Root{% endif %}</option>
+                    {% for opt in all_folders %}
+                    <option value="{{ opt.id }}">{{ opt.path_label }}</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}نقل{% else %}Go{% endif %}</button>
+                </form>
+              </details>
               <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/delete" style="margin:0;" onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف هذا الملف؟{% else %}Delete this file?{% endif %}');">
                 <button type="submit" class="btn btn-danger btn-sm">
                   {% if is_rtl %}حذف{% else %}Delete{% endif %}
@@ -291,5 +389,54 @@
   {% endif %}
 </div>
 </div>
+
+<script>
+(function() {
+  var dz = document.getElementById('dropzone');
+  var finput = document.getElementById('drive-files-input');
+  if (dz && finput) {
+    dz.addEventListener('dragover', function(e) {
+      e.preventDefault();
+      dz.style.borderColor = 'var(--primary)';
+      dz.style.background = 'rgba(31, 71, 31, 0.08)';
+    });
+    dz.addEventListener('dragleave', function() {
+      dz.style.borderColor = 'var(--border)';
+      dz.style.background = 'var(--surface-2)';
+    });
+    dz.addEventListener('drop', function(e) {
+      e.preventDefault();
+      dz.style.borderColor = 'var(--border)';
+      dz.style.background = 'var(--surface-2)';
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        finput.files = e.dataTransfer.files;
+        finput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  }
+})();
+
+function toggleAllDriveFiles(master) {
+  document.querySelectorAll('.drive-file-cb').forEach(function(cb) {
+    cb.checked = master.checked;
+  });
+  updateZipSelectedCount();
+}
+
+function updateZipSelectedCount() {
+  var checked = Array.from(document.querySelectorAll('.drive-file-cb:checked')).map(function(cb) { return cb.value; });
+  var cnt = document.getElementById('zip-selected-count');
+  var btn = document.getElementById('zip-selected-btn');
+  if (cnt) cnt.textContent = checked.length;
+  if (btn) btn.disabled = checked.length === 0;
+}
+
+function submitZipSelected() {
+  var checked = Array.from(document.querySelectorAll('.drive-file-cb:checked')).map(function(cb) { return cb.value; });
+  if (checked.length === 0) return;
+  document.getElementById('zip-selected-ids').value = checked.join(',');
+  document.getElementById('zip-selected-form').submit();
+}
+</script>
 
 {% endblock %}

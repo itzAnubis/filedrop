@@ -13,7 +13,7 @@
     <a class="scope-tab active" href="/admin/audit">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
       <span>{% if is_rtl %}سجل التدقيق{% else %}Audit Log{% endif %}</span>
-      <span class="scope-tab-count mono">{{ logs.len() }}</span>
+      <span class="scope-tab-count mono">{{ total_count }}</span>
     </a>
     {% match current_user %}
     {% when Some with (u) %}
@@ -27,6 +27,10 @@
   </div>
 
   <div class="scope-actions">
+    <a class="btn btn-primary btn-sm" href="/admin/audit/export?action={{ selected_action }}&amp;q={{ search_q }}&amp;from={{ from_date }}&amp;to={{ to_date }}">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span>{% if is_rtl %}تصدير CSV{% else %}Export CSV{% endif %}</span>
+    </a>
     <button type="button" class="btn btn-dark btn-sm" onclick="window.print()">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
       <span>{% if is_rtl %}طباعة{% else %}Print{% endif %}</span>
@@ -42,7 +46,7 @@
       </span>
       <span>{% if is_rtl %}سجل التدقيق غير القابل للتعديل{% else %}Tamper-Evident Audit Ledger{% endif %}</span>
     </div>
-    <input type="search" class="filter-input" oninput="filterAuditTable(this.value)" placeholder="{% if is_rtl %}بحث في السجل (مستخدم، IP، ملف)...{% else %}Search actor, IP, details...{% endif %}">
+    <span class="badge badge-gold mono">{{ total_count }} {% if is_rtl %}سجل مطابق{% else %}matching{% endif %}</span>
   </div>
 
   {% if chain_ok %}
@@ -55,20 +59,47 @@
   </div>
   {% endif %}
 
-  <form method="get" action="/admin/audit" style="display:flex;gap:0.65rem;align-items:center;margin-bottom:0.9rem;flex-wrap:wrap;">
-    <label for="action" style="margin:0;">{% if is_rtl %}تصفية حسب الإجراء:{% else %}Filter by Action:{% endif %}</label>
-    <select id="action" name="action" style="width:auto;min-width:210px;" onchange="this.form.submit()">
-      <option value="">{% if is_rtl %}الكل{% else %}All Actions{% endif %}</option>
-      <option value="UPLOAD" {% if selected_action == "UPLOAD" %}selected{% endif %}>UPLOAD</option>
-      <option value="VIEW" {% if selected_action == "VIEW" %}selected{% endif %}>VIEW</option>
-      <option value="DOWNLOAD_OK" {% if selected_action == "DOWNLOAD_OK" %}selected{% endif %}>DOWNLOAD_OK</option>
-      <option value="DOWNLOAD_FAIL_PW" {% if selected_action == "DOWNLOAD_FAIL_PW" %}selected{% endif %}>DOWNLOAD_FAIL_PW</option>
-      <option value="LOCKED_BRUTE_FORCE" {% if selected_action == "LOCKED_BRUTE_FORCE" %}selected{% endif %}>LOCKED_BRUTE_FORCE</option>
-      <option value="REVOKED" {% if selected_action == "REVOKED" %}selected{% endif %}>REVOKED</option>
-      <option value="SOFT_DELETED" {% if selected_action == "SOFT_DELETED" %}selected{% endif %}>SOFT_DELETED</option>
-      <option value="BLOCKED_MALICIOUS" {% if selected_action == "BLOCKED_MALICIOUS" %}selected{% endif %}>BLOCKED_MALICIOUS</option>
-      <option value="ARCHIVED_FOR_RECIPIENT" {% if selected_action == "ARCHIVED_FOR_RECIPIENT" %}selected{% endif %}>ARCHIVED_FOR_RECIPIENT</option>
-    </select>
+  <form method="get" action="/admin/audit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.65rem;align-items:end;margin-bottom:0.95rem;background:var(--bg);padding:0.75rem;border-radius:10px;border:1px solid var(--border);">
+    <div class="form-group" style="margin:0;">
+      <label for="audit-q" style="font-size:0.78rem;">{% if is_rtl %}بحث (مستخدم، IP، ملف، تفاصيل){% else %}Search (user, IP, transfer, details){% endif %}</label>
+      <input id="audit-q" name="q" type="search" value="{{ search_q }}" placeholder="{% if is_rtl %}مثال: admin أو 192.168...{% else %}e.g. admin or 192.168...{% endif %}">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label for="action" style="font-size:0.78rem;">{% if is_rtl %}الإجراء{% else %}Action{% endif %}</label>
+      <select id="action" name="action">
+        <option value="">{% if is_rtl %}الكل{% else %}All Actions{% endif %}</option>
+        <option value="UPLOAD" {% if selected_action == "UPLOAD" %}selected{% endif %}>UPLOAD</option>
+        <option value="VIEW" {% if selected_action == "VIEW" %}selected{% endif %}>VIEW</option>
+        <option value="DOWNLOAD_OK" {% if selected_action == "DOWNLOAD_OK" %}selected{% endif %}>DOWNLOAD_OK</option>
+        <option value="DOWNLOAD_FAIL_PW" {% if selected_action == "DOWNLOAD_FAIL_PW" %}selected{% endif %}>DOWNLOAD_FAIL_PW</option>
+        <option value="LOCKED_BRUTE_FORCE" {% if selected_action == "LOCKED_BRUTE_FORCE" %}selected{% endif %}>LOCKED_BRUTE_FORCE</option>
+        <option value="REVOKED" {% if selected_action == "REVOKED" %}selected{% endif %}>REVOKED</option>
+        <option value="SOFT_DELETED" {% if selected_action == "SOFT_DELETED" %}selected{% endif %}>SOFT_DELETED</option>
+        <option value="BLOCKED_MALICIOUS" {% if selected_action == "BLOCKED_MALICIOUS" %}selected{% endif %}>BLOCKED_MALICIOUS</option>
+        <option value="ARCHIVED_FOR_RECIPIENT" {% if selected_action == "ARCHIVED_FOR_RECIPIENT" %}selected{% endif %}>ARCHIVED_FOR_RECIPIENT</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label for="audit-from" style="font-size:0.78rem;">{% if is_rtl %}من تاريخ{% else %}From Date{% endif %}</label>
+      <input id="audit-from" name="from" type="date" value="{{ from_date }}">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label for="audit-to" style="font-size:0.78rem;">{% if is_rtl %}إلى تاريخ{% else %}To Date{% endif %}</label>
+      <input id="audit-to" name="to" type="date" value="{{ to_date }}">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label for="audit-per-page" style="font-size:0.78rem;">{% if is_rtl %}لكل صفحة{% else %}Per Page{% endif %}</label>
+      <select id="audit-per-page" name="per_page">
+        <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
+        <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
+        <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
+        <option value="250" {% if per_page == 250 %}selected{% endif %}>250</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:0.4rem;">
+      <button type="submit" class="btn btn-primary btn-sm" style="flex:1;">{% if is_rtl %}تصفية{% else %}Filter{% endif %}</button>
+      <a href="/admin/audit" class="btn btn-secondary btn-sm">{% if is_rtl %}مسح{% else %}Reset{% endif %}</a>
+    </div>
   </form>
 
   <div class="table-wrap">
@@ -86,6 +117,13 @@
         </tr>
       </thead>
       <tbody>
+        {% if logs.is_empty() %}
+        <tr>
+          <td colspan="8" class="muted" style="text-align:center;padding:1.25rem;">
+            {% if is_rtl %}لا توجد سجلات مطابقة لمعايير البحث.{% else %}No audit logs match the current filters.{% endif %}
+          </td>
+        </tr>
+        {% else %}
         {% for log in logs %}
         <tr>
           <td class="mono">{{ log.id }}</td>
@@ -102,17 +140,29 @@
           <td class="mono" title="{{ log.row_hash }}">{{ log.row_hash|truncate(12) }}</td>
         </tr>
         {% endfor %}
+        {% endif %}
       </tbody>
     </table>
   </div>
-</div>
 
-<script>
-function filterAuditTable(q) {
-  const term = (q || '').toLowerCase().trim();
-  document.querySelectorAll('#audit-table tbody tr').forEach(tr => {
-    tr.style.display = tr.textContent.toLowerCase().includes(term) ? '' : 'none';
-  });
-}
-</script>
+  {% if total_pages > 1 %}
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;flex-wrap:wrap;gap:0.5rem;">
+    <span class="muted mono" style="font-size:0.84rem;">
+      {% if is_rtl %}صفحة {{ page }} من {{ total_pages }} (إجمالي {{ total_count }} سجل){% else %}Page {{ page }} of {{ total_pages }} ({{ total_count }} total){% endif %}
+    </span>
+    <div style="display:flex;gap:0.4rem;">
+      {% if page > 1 %}
+      <a class="btn btn-secondary btn-sm" href="/admin/audit?action={{ selected_action }}&amp;q={{ search_q }}&amp;from={{ from_date }}&amp;to={{ to_date }}&amp;per_page={{ per_page }}&amp;page={{ page - 1 }}">
+        {% if is_rtl %}السابق{% else %}← Previous{% endif %}
+      </a>
+      {% endif %}
+      {% if page < total_pages %}
+      <a class="btn btn-secondary btn-sm" href="/admin/audit?action={{ selected_action }}&amp;q={{ search_q }}&amp;from={{ from_date }}&amp;to={{ to_date }}&amp;per_page={{ per_page }}&amp;page={{ page + 1 }}">
+        {% if is_rtl %}التالي{% else %}Next →{% endif %}
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
 {% endblock %}

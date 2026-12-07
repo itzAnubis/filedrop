@@ -4,24 +4,30 @@ pub mod programs;
 pub mod transfers;
 
 pub use admin::{
-    admin_audit_page, admin_create_user, admin_stats_page, admin_toggle_user, admin_update_user,
+    account_password_page, account_password_submit, admin_audit_export_csv, admin_audit_page,
+    admin_backup_db, admin_bulk_users, admin_create_user, admin_delete_department,
+    admin_delete_user, admin_purge_blobs, admin_stats_page, admin_toggle_user, admin_update_user,
     admin_users_page,
 };
 pub use drives::{
-    create_drive_handler, drive_delete_handler, drive_file_delete_handler,
-    drive_file_download_handler, drive_file_inline_handler, drive_file_preview_page,
-    drive_folder_page, drive_lock_handler, drive_mkdir_handler, drive_rename_handler,
-    drive_reset_lock_handler, drive_root_page, drive_unlock_handler, drive_upload_handler,
-    drives_list_page, folder_delete_handler, folder_lock_handler, folder_rename_handler,
-    folder_unlock_handler,
+    create_drive_handler, drive_delete_handler, drive_file_checkin_handler,
+    drive_file_checkout_handler, drive_file_delete_handler, drive_file_download_handler,
+    drive_file_inline_handler, drive_file_move_handler, drive_file_preview_page,
+    drive_file_restore_handler, drive_file_version_download_handler,
+    drive_file_version_rollback_handler, drive_file_versions_page, drive_folder_page,
+    drive_folder_restore_handler, drive_lock_handler, drive_mkdir_handler, drive_rename_handler,
+    drive_reset_lock_handler, drive_root_page, drive_trash_page, drive_unlock_handler,
+    drive_upload_handler, drive_zip_folder_handler, drive_zip_root_handler,
+    drive_zip_selected_handler, drives_list_page, folder_delete_handler, folder_lock_handler,
+    folder_rename_handler, folder_unlock_handler,
 };
 pub use programs::{
     programs_delete_handler, programs_download_handler, programs_folder_delete_handler,
     programs_mkdir_handler, programs_page, programs_upload_handler,
 };
 pub use transfers::{
-    dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_restore_transfer,
-    ui_revoke_transfer, ui_soft_delete_transfer, ui_upload_transfer,
+    dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_reply_transfer,
+    ui_restore_transfer, ui_revoke_transfer, ui_soft_delete_transfer, ui_upload_transfer,
 };
 
 use crate::{
@@ -31,9 +37,9 @@ use crate::{
 };
 use askama::Template;
 use axum::{
-    extract::{ConnectInfo, Path, State},
+    extract::{ConnectInfo, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
 use std::net::SocketAddr;
@@ -42,6 +48,23 @@ use std::net::SocketAddr;
 pub struct DashboardQuery {
     pub ok: Option<String>,
     pub err: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "search.html")]
+struct SearchTemplate {
+    is_rtl: bool,
+    client_ip: String,
+    current_user: Option<db::UserRecord>,
+    query: String,
+    drive_hits: Vec<db::GlobalDriveHit>,
+    transfer_hits: Vec<db::TransferSummary>,
+    program_hits: Vec<db::ProgramRecord>,
 }
 
 #[derive(Template)]
@@ -102,6 +125,48 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
             format!("Uploaded drop /d/{}", tid)
         });
     }
+    if let Some(tid) = raw.strip_prefix("reply_sent:") {
+        return Some(if is_rtl {
+            format!("تم إرسال الرد بالملف وإضافته إلى السلسلة بنجاح: /d/{}", tid)
+        } else {
+            format!("Reply file encrypted and added to the thread: /d/{}", tid)
+        });
+    }
+    if let Some(rest) = raw.strip_prefix("blobs_purged:") {
+        let mut parts = rest.split(':');
+        let count = parts.next().unwrap_or("0");
+        let bytes = parts.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        let size_str = db::transfers::format_size(bytes, is_rtl);
+        return Some(if is_rtl {
+            format!("تم تنظيف {} ملف مشفّر من القرص وتحرير {} (سجلات التدقيق محفوظة).", count, size_str)
+        } else {
+            format!("Purged {} old encrypted blob(s) from disk and freed {} (audit logs preserved).", count, size_str)
+        });
+    }
+    if let Some(count) = raw.strip_prefix("bulk_enabled:") {
+        return Some(if is_rtl {
+            format!("تم تفعيل {} حساب بنجاح.", count)
+        } else {
+            format!("Enabled {} user account(s).", count)
+        });
+    }
+    if let Some(count) = raw.strip_prefix("bulk_disabled:") {
+        return Some(if is_rtl {
+            format!("تم تعطيل {} حساب بنجاح.", count)
+        } else {
+            format!("Disabled {} user account(s).", count)
+        });
+    }
+    if let Some(rest) = raw.strip_prefix("dept_deleted:") {
+        let mut parts = rest.split(':');
+        let del_u = parts.next().unwrap_or("0");
+        let upd_u = parts.next().unwrap_or("0");
+        return Some(if is_rtl {
+            format!("تم حذف القسم بنجاح (تم حذف {} مستخدم وتحديث {} مستخدم متعددي الأقسام).", del_u, upd_u)
+        } else {
+            format!("Department deleted ({} user(s) deleted, {} multi-department user(s) updated).", del_u, upd_u)
+        });
+    }
     let msg = match raw.as_str() {
         "empty_file" => if is_rtl { "لا يمكن رفع ملف فارغ." } else { "Empty file cannot be uploaded." },
         "file_too_large" => if is_rtl { "حجم الملف يتجاوز الحد الأقصى المسموح به (الفيديوهات فقط بدون حد للحجم)." } else { "File exceeds the maximum upload size (only videos have no size limit)." },
@@ -145,6 +210,24 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "rename_failed" => if is_rtl { "تعذر تغيير الاسم (تحقق من عدم وجود اسم مكرر)." } else { "Rename failed (duplicate or invalid name)." },
         "mkdir_failed" => if is_rtl { "تعذر إنشاء المجلد الفرعي." } else { "Failed to create subfolder." },
         "preview_only_drive" => if is_rtl { "هذا المجلد مضبوط على وضع المعاينة فقط للمستخدمين ذوي صلاحية القراءة." } else { "This drive is set to Preview-Only for read-only users." },
+        "bulk_none" => if is_rtl { "لم يتم تحديد أي حسابات صالحة لتنفيذ الإجراء." } else { "No valid user accounts selected for bulk action." },
+        "reply_forbidden" => if is_rtl { "ليس لديك صلاحية الرد على هذا الملف." } else { "You do not have permission to reply to this transfer." },
+        "user_deleted" => if is_rtl { "تم حذف المستخدم بنجاح (سجلات التدقيق محفوظة)." } else { "User deleted successfully (audit logs preserved)." },
+        "user_delete_failed" => if is_rtl { "فشل حذف المستخدم." } else { "Failed to delete user." },
+        "self_delete" => if is_rtl { "لا يمكنك حذف حسابك الحالي." } else { "Cannot delete your own account." },
+        "last_admin" => if is_rtl { "لا يمكن حذف آخر حساب مدير نظام نشط." } else { "Cannot delete the last active admin account." },
+        "dept_delete_failed" => if is_rtl { "تعذر حذف القسم." } else { "Failed to delete department." },
+        "pw_changed" => if is_rtl { "تم تغيير كلمة المرور بنجاح." } else { "Password updated successfully." },
+        "wrong_current_pw" => if is_rtl { "كلمة المرور الحالية غير صحيحة." } else { "Current password is incorrect." },
+        "weak_pw" => if is_rtl { "كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف." } else { "New password must be at least 6 characters." },
+        "pw_mismatch" => if is_rtl { "تأكيد كلمة المرور غير متطابق." } else { "New password confirmation does not match." },
+        "file_moved" => if is_rtl { "تم نقل الملف إلى المجلد بنجاح." } else { "File moved successfully." },
+        "file_checked_out_ok" => if is_rtl { "تم حجز الملف للتعديل بنجاح." } else { "File checked out for editing." },
+        "file_checked_out" => if is_rtl { "هذا الملف محجوز حالياً للتعديل بواسطة مستخدم آخر." } else { "This file is currently checked out for editing by another user." },
+        "file_checked_in" => if is_rtl { "تم إنهاء التعديل وإتاحة الملف للجميع." } else { "File checked in (unlocked)." },
+        "version_restored" => if is_rtl { "تمت استعادة الإصدار بنجاح." } else { "File version restored successfully." },
+        "trash_restored" => if is_rtl { "تمت الاستعادة من سلة المحذوفات بنجاح." } else { "Restored from Recycle Bin successfully." },
+        "quota_exceeded" => if is_rtl { "تم تجاوز حصة التخزين المسموحة لهذا المجلد المشترك." } else { "Shared drive storage quota exceeded." },
         _ => return Some(raw),
     };
     Some(msg.to_string())
@@ -161,10 +244,15 @@ pub async fn serve_static(Path(path): Path<String>) -> Response {
             } else {
                 "application/octet-stream"
             };
+            let cache_control = if cfg!(debug_assertions) {
+                "no-cache, no-store, must-revalidate"
+            } else {
+                "public, max-age=3600"
+            };
             Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, mime)
-                .header(header::CACHE_CONTROL, "public, max-age=3600")
+                .header(header::CACHE_CONTROL, cache_control)
                 .body(axum::body::Body::from(content.data.into_owned()))
                 .unwrap()
         }
@@ -182,5 +270,57 @@ pub async fn manual_page(
         is_rtl: is_rtl_request(&headers),
         client_ip: extract_client_ip(&headers, addr),
         current_user,
+    })
+}
+
+pub async fn search_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Query(sq): Query<SearchQuery>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/search").into_response();
+    };
+
+    let query = sq.q.unwrap_or_default().trim().to_string();
+    let is_rtl = is_rtl_request(&headers);
+    let client_ip = extract_client_ip(&headers, addr);
+
+    let (drive_hits, transfer_hits, program_hits) = if query.is_empty() {
+        (Vec::new(), Vec::new(), Vec::new())
+    } else {
+        let term = query.to_lowercase();
+        let conn = state.db.lock().unwrap();
+        let d_hits = db::search_accessible_drive_files(&conn, &user, &query, 40).unwrap_or_default();
+
+        let mut seen = std::collections::HashSet::new();
+        let mut t_hits = Vec::new();
+        for item in db::list_recipient_inbox(&conn, user.id, &user.department)
+            .unwrap_or_default()
+            .into_iter()
+            .chain(db::list_sender_vault(&conn, user.id).unwrap_or_default())
+        {
+            if (item.original_filename.to_lowercase().contains(&term)
+                || item.id.to_lowercase().contains(&term)
+                || item.mime_type.to_lowercase().contains(&term))
+                && seen.insert(item.id.clone())
+            {
+                t_hits.push(item);
+            }
+        }
+
+        let p_hits = db::list_programs_filtered(&conn, None, Some(&query), "newest").unwrap_or_default();
+        (d_hits, t_hits, p_hits)
+    };
+
+    render_html(SearchTemplate {
+        is_rtl,
+        client_ip,
+        current_user: Some(user),
+        query,
+        drive_hits,
+        transfer_hits,
+        program_hits,
     })
 }

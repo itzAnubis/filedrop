@@ -27,12 +27,15 @@ fn build_router_with_limit(state: AppState) -> Router {
         .route("/lang/{code}", get(auth::switch_language))
         // Web UI routes
         .route("/", get(ui::dashboard_page))
+        .route("/search", get(ui::search_page))
+        .route("/account/password", get(ui::account_password_page).post(ui::account_password_submit))
         .route("/manual", get(ui::manual_page))
         .route("/login", get(auth::login_page).post(auth::login_submit))
         .route("/logout", post(auth::logout_submit).get(auth::logout_submit))
         .route("/upload", post(ui::ui_upload_transfer))
         .route("/d/{id}", get(ui::drop_gate_page))
         .route("/d/{id}/download", post(ui::ui_download_transfer))
+        .route("/d/{id}/reply", post(ui::ui_reply_transfer))
         .route("/d/{id}/archive", post(ui::ui_archive_transfer))
         .route("/d/{id}/restore", post(ui::ui_restore_transfer))
         .route("/d/{id}/revoke", post(ui::ui_revoke_transfer))
@@ -40,9 +43,14 @@ fn build_router_with_limit(state: AppState) -> Router {
         // Shared Drives (v2)
         .route("/drives", get(ui::drives_list_page).post(ui::create_drive_handler))
         .route("/drives/{id}", get(ui::drive_root_page))
+        .route("/drives/{id}/zip", get(ui::drive_zip_root_handler))
+        .route("/drives/{id}/download-zip", post(ui::drive_zip_selected_handler))
+        .route("/drives/{id}/trash", get(ui::drive_trash_page))
         .route("/drives/{id}/rename", post(ui::drive_rename_handler))
         .route("/drives/{id}/delete", post(ui::drive_delete_handler))
         .route("/drives/{id}/folder/{fid}", get(ui::drive_folder_page))
+        .route("/drives/{id}/folder/{fid}/zip", get(ui::drive_zip_folder_handler))
+        .route("/drives/{id}/folder/{fid}/restore", post(ui::drive_folder_restore_handler))
         .route("/drives/{id}/folder/{fid}/unlock", post(ui::folder_unlock_handler))
         .route("/drives/{id}/folder/{fid}/lock", post(ui::folder_lock_handler))
         .route("/drives/{id}/folder/{fid}/rename", post(ui::folder_rename_handler))
@@ -56,6 +64,13 @@ fn build_router_with_limit(state: AppState) -> Router {
         .route("/drives/{id}/files/{file_id}/inline", get(ui::drive_file_inline_handler))
         .route("/drives/{id}/files/{file_id}/download", get(ui::drive_file_download_handler))
         .route("/drives/{id}/files/{file_id}/delete", post(ui::drive_file_delete_handler))
+        .route("/drives/{id}/files/{file_id}/restore", post(ui::drive_file_restore_handler))
+        .route("/drives/{id}/files/{file_id}/move", post(ui::drive_file_move_handler))
+        .route("/drives/{id}/files/{file_id}/checkout", post(ui::drive_file_checkout_handler))
+        .route("/drives/{id}/files/{file_id}/checkin", post(ui::drive_file_checkin_handler))
+        .route("/drives/{id}/files/{file_id}/versions", get(ui::drive_file_versions_page))
+        .route("/drives/{id}/files/{file_id}/versions/{ver}/download", get(ui::drive_file_version_download_handler))
+        .route("/drives/{id}/files/{file_id}/versions/{ver}/rollback", post(ui::drive_file_version_rollback_handler))
         // Software / Programs Library (Admin upload/delete/folders, all users browse & download)
         .route("/programs", get(ui::programs_page))
         .route("/programs/mkdir", post(ui::programs_mkdir_handler))
@@ -64,12 +79,19 @@ fn build_router_with_limit(state: AppState) -> Router {
         .route("/programs/{id}/download", get(ui::programs_download_handler))
         .route("/programs/{id}/delete", post(ui::programs_delete_handler))
         .route("/admin/audit", get(ui::admin_audit_page))
+        .route("/admin/audit/export", get(ui::admin_audit_export_csv))
         .route("/admin/stats", get(ui::admin_stats_page))
+        .route("/admin/stats/purge-blobs", post(ui::admin_purge_blobs))
+        .route("/admin/stats/backup-db", get(ui::admin_backup_db))
         .route("/admin/users", get(ui::admin_users_page).post(ui::admin_create_user))
+        .route("/admin/users/bulk", post(ui::admin_bulk_users))
         .route("/admin/users/{id}/update", post(ui::admin_update_user))
         .route("/admin/users/{id}/toggle", post(ui::admin_toggle_user))
+        .route("/admin/users/{id}/delete", post(ui::admin_delete_user))
+        .route("/admin/departments/delete", post(ui::admin_delete_department))
         // JSON API routes
         .route("/api/health", get(api::health_check))
+        .route("/api/unread-count", get(api::unread_inbox_count))
         .route("/api/transfers", post(api::upload_transfer))
         .route("/api/inbox", get(api::get_inbox))
         .route("/api/sent", get(api::get_sent))
@@ -2788,6 +2810,571 @@ mod tests {
             assert!(logs.iter().any(|l| l.transfer_id.starts_with("PROG_FOLDER:") && l.action == "SOFT_DELETED"));
             assert!(db::verify_audit_chain(&conn).unwrap().is_ok());
         }
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_audit_search_csv_storage_purge_bulk_users_and_reply_threads() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+
+        // Create an admin user (id=4)
+        let admin_id = {
+            let conn = state.db.lock().unwrap();
+            let h = crypto::hash_pin("AdminPass1").unwrap();
+            db::create_user(&conn, "rootadmin", "Root Admin", "IT_Systems", "admin", None, &h).unwrap()
+        };
+
+        // 1. User 1 sends initial file to User 2
+        let boundary = "THREADBOUND1";
+        let body_initial = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"visibility_mode\"\r\n\r\nspecific_users\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"recipient_ids\"\r\n\r\n2\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nInitial draft\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"draft_v1.txt\"\r\nContent-Type: text/plain\r\n\r\nDraft V1\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let up_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/transfers")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([192, 168, 1, 10], 5000))))
+                    .body(Body::from(body_initial))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_resp.status(), StatusCode::CREATED);
+        let tid1 = serde_json::from_slice::<serde_json::Value>(
+            &axum::body::to_bytes(up_resp.into_body(), usize::MAX).await.unwrap(),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 2. Unauthorized user (id=3) cannot reply to tid1
+        let body_reply = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nReviewed v2\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"draft_v2.txt\"\r\nContent-Type: text/plain\r\n\r\nDraft V2\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let unauth_reply = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/reply", tid1))
+                    .header("X-User-Id", "3")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([192, 168, 1, 30], 5000))))
+                    .body(Body::from(body_reply.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth_reply.status(), StatusCode::SEE_OTHER);
+        assert!(unauth_reply
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("reply_forbidden"));
+
+        // 3. Recipient (id=2) replies with draft_v2.txt -> redirected to new drop in same thread
+        let ok_reply = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/d/{}/reply", tid1))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([192, 168, 1, 20], 5000))))
+                    .body(Body::from(body_reply))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_reply.status(), StatusCode::SEE_OTHER);
+        let loc = ok_reply.headers().get(header::LOCATION).unwrap().to_str().unwrap().to_string();
+        assert!(loc.contains("ok=reply_sent:"));
+        let tid2 = loc.trim_start_matches("/d/").split('?').next().unwrap().to_string();
+        assert_ne!(tid1, tid2);
+
+        // User 1 should now see tid2 in their Inbox with thread_count == 2, and both appear on /d/{tid2}
+        {
+            let conn = state.db.lock().unwrap();
+            let u1_inbox = db::list_recipient_inbox(&conn, 1, "IT_Systems").unwrap();
+            let reply_row = u1_inbox.iter().find(|t| t.id == tid2).expect("reply in sender inbox");
+            assert_eq!(reply_row.parent_transfer_id.as_deref(), Some(tid1.as_str()));
+            assert_eq!(reply_row.thread_count, 2);
+
+            let thread = db::list_thread_transfers(&conn, &tid1, 1, "IT_Systems", false).unwrap();
+            assert_eq!(thread.len(), 2);
+            assert_eq!(thread[0].id, tid1);
+            assert_eq!(thread[1].id, tid2);
+        }
+
+        // 4. Audit log search, pagination & CSV export
+        let audit_page_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/admin/audit?q=192.168.1.20&per_page=25&page=1")
+                    .header("X-User-Id", admin_id.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(audit_page_resp.status(), StatusCode::OK);
+        let audit_html = String::from_utf8(
+            axum::body::to_bytes(audit_page_resp.into_body(), usize::MAX).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(audit_html.contains("draft_v2.txt"));
+        assert!(!audit_html.contains("draft_v1.txt"));
+
+        let csv_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/admin/audit/export?action=UPLOAD")
+                    .header("X-User-Id", admin_id.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(csv_resp.status(), StatusCode::OK);
+        assert!(csv_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("text/csv"));
+        let csv_text = String::from_utf8(
+            axum::body::to_bytes(csv_resp.into_body(), usize::MAX).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(csv_text.contains("draft_v1.txt"));
+        assert!(csv_text.contains("draft_v2.txt"));
+
+        // 5. Soft-delete tid1 and purge blobs older than 0 days -> disk blob removed, audit chain intact
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(db::soft_delete_transfer(&conn, &tid1, 1, "192.168.1.10").unwrap());
+            let before = db::get_storage_breakdown(&conn, &temp_dir).unwrap();
+            assert_eq!(before.deleted_count, 1);
+            assert_eq!(before.disk_file_count, 2);
+        }
+
+        let purge_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/stats/purge-blobs")
+                    .header("X-User-Id", admin_id.to_string())
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("older_than_days=0"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(purge_resp.status(), StatusCode::SEE_OTHER);
+        assert!(purge_resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("ok=blobs_purged:1:"));
+
+        {
+            let conn = state.db.lock().unwrap();
+            let after = db::get_storage_breakdown(&conn, &temp_dir).unwrap();
+            assert_eq!(after.purged_count, 1);
+            assert_eq!(after.disk_file_count, 1);
+            assert!(db::verify_audit_chain(&conn).unwrap().is_ok());
+        }
+
+        // 6. Bulk disable users 2 and 3 (and attempt to include admin_id -> self skipped)
+        let bulk_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/users/bulk")
+                    .header("X-User-Id", admin_id.to_string())
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(format!("action=disable&user_ids=2,3,{}", admin_id)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bulk_resp.status(), StatusCode::SEE_OTHER);
+        assert!(bulk_resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("ok=bulk_disabled:2"));
+
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(!db::get_user_by_id(&conn, 2).unwrap().unwrap().is_active);
+            assert!(!db::get_user_by_id(&conn, 3).unwrap().unwrap().is_active);
+            assert!(db::get_user_by_id(&conn, admin_id).unwrap().unwrap().is_active);
+        }
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_delete_user_dept_password_backup_zip_versions_checkout_trash_and_search() {
+        let (app, state, temp_dir) = setup_test_app_with_state();
+
+        let (admin_id, dept_user_id) = {
+            let conn = state.db.lock().unwrap();
+            let h = crypto::hash_pin("AdminPass1").unwrap();
+            let a = db::create_user(&conn, "superadmin", "Super Admin", "IT_Systems", "admin", None, &h).unwrap();
+            let u = db::create_user(&conn, "temp_member", "Temp Member", "TempDept", "user", None, &h).unwrap();
+            (a, u)
+        };
+
+        // 1. Self-service change password for user 2
+        let pw_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/account/password")
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("current_password=pass123&new_password=NewPass456&confirm_password=NewPass456"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pw_resp.status(), StatusCode::SEE_OTHER);
+        assert!(pw_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("ok=pw_changed"));
+
+        // 2. Delete Department (TempDept) & its users
+        let del_dept_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/departments/delete")
+                    .header("X-User-Id", admin_id.to_string())
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("department=TempDept&mode=delete_all"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_dept_resp.status(), StatusCode::SEE_OTHER);
+        assert!(del_dept_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("ok=dept_deleted:1:0"));
+        {
+            let conn = state.db.lock().unwrap();
+            assert!(!db::list_users(&conn).unwrap().iter().any(|u| u.id == dept_user_id));
+            assert!(!db::list_departments(&conn).unwrap().iter().any(|d| d == "TempDept"));
+        }
+
+        // 3. Delete User (user 3) + protect self-delete
+        let self_del = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/admin/users/{}/delete", admin_id))
+                    .header("X-User-Id", admin_id.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(self_del.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("err=self_delete"));
+
+        let del_u3 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/admin/users/3/delete")
+                    .header("X-User-Id", admin_id.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(del_u3.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("ok=user_deleted"));
+
+        // 4. Safe DB Backup
+        let bkp_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/admin/stats/backup-db")
+                    .header("X-User-Id", admin_id.to_string())
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bkp_resp.status(), StatusCode::OK);
+        let bkp_bytes = axum::body::to_bytes(bkp_resp.into_body(), usize::MAX).await.unwrap();
+        assert!(bkp_bytes.starts_with(b"SQLite format 3\0"));
+
+        // 5. Shared Drive: create with quota, folder upload, ZIP download, checkout lock, version rollback, move, trash & restore
+        let create_drv = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/drives")
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("name=SMB+Replacement&departments=Logistics&department_role=editor&quota_mb=50"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let drive_id = create_drv
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .trim_start_matches("/drives/")
+            .split('?')
+            .next()
+            .unwrap()
+            .to_string();
+
+        // Upload nested folder file "Projects/Q4/plan.txt" (v1)
+        let boundary = "EXPLORERBOUND";
+        let up_v1 = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"Projects/Q4/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nPlan V1\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let up_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/upload", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(up_v1))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(up_resp.status(), StatusCode::SEE_OTHER);
+
+        // Upload v2 of same nested file
+        let up_v2 = format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"folder_id\"\r\n\r\n\r\n\
+             --{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"Projects/Q4/plan.txt\"\r\nContent-Type: text/plain\r\n\r\nPlan V2\r\n--{b}--\r\n",
+            b = boundary
+        );
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/upload", drive_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", format!("multipart/form-data; boundary={}", boundary))
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from(up_v2))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        // Download entire drive as ZIP -> starts with PK\x03\x04 and contains Projects/Q4/plan.txt
+        let zip_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri(format!("/drives/{}/zip", drive_id))
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(zip_resp.status(), StatusCode::OK);
+        let zip_bytes = axum::body::to_bytes(zip_resp.into_body(), usize::MAX).await.unwrap();
+        assert!(zip_bytes.starts_with(b"PK\x03\x04"));
+        assert!(zip_bytes.windows(b"Projects/Q4/plan.txt".len()).any(|w| w == b"Projects/Q4/plan.txt"));
+
+        // Global search finds "plan.txt"
+        let search_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/search?q=plan")
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(search_resp.status(), StatusCode::OK);
+        let search_html = String::from_utf8(
+            axum::body::to_bytes(search_resp.into_body(), usize::MAX).await.unwrap().to_vec(),
+        )
+        .unwrap();
+        assert!(search_html.contains("plan.txt"));
+
+        // Checkout, Rollback to v1, Move to root, Delete -> Restore from Recycle Bin
+        let file_id: String = {
+            let conn = state.db.lock().unwrap();
+            conn.query_row(
+                "SELECT id FROM drive_files WHERE drive_id = ?1 AND name = 'plan.txt'",
+                rusqlite::params![drive_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+
+        // Rollback to v1
+        let rb_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/versions/1/rollback", drive_id, file_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(rb_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("ok=version_restored"));
+
+        // Checkout by user 1 -> user 2 cannot check out
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/checkout", drive_id, file_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("return_to="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let co2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/checkout", drive_id, file_id))
+                    .header("X-User-Id", "2")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("return_to="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(co2.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("err=file_checked_out"));
+
+        // Move to root, delete, then restore from Recycle Bin
+        let mv_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/move", drive_id, file_id))
+                    .header("X-User-Id", "1")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::from("dest_folder_id=&return_to="))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(mv_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("ok=file_moved"));
+
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/delete", drive_id, file_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let restore_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/drives/{}/files/{}/restore", drive_id, file_id))
+                    .header("X-User-Id", "1")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(restore_resp.headers().get(header::LOCATION).unwrap().to_str().unwrap().contains("ok=trash_restored"));
+
+        // 6. Unread count API returns valid JSON
+        let unread_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/unread-count")
+                    .header("X-User-Id", "2")
+                    .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unread_resp.status(), StatusCode::OK);
 
         let _ = fs::remove_dir_all(temp_dir);
     }

@@ -1615,3 +1615,83 @@ tbody tr:hover {
   border-top: 1px solid #ece8e0;
 }
 
+/* ==========================================================================
+   REAL-TIME UPLOAD PROGRESS BAR
+   ========================================================================== */
+.upload-progress-wrap {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+
+.upload-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+  color: var(--text);
+}
+
+.upload-progress-track {
+  width: 100%;
+  height: 10px;
+  background: #e2ddd3;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.upload-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--military-green), var(--military-gold));
+  border-radius: 999px;
+  transition: width 0.15s ease;
+}
+
+/* ==========================================================================
+   FILE THREAD / EMAIL-STYLE REPLY CHAIN
+   ========================================================================== */
+.thread-chain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.thread-item {
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--military-olive);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.thread-item-current {
+  border-color: var(--primary);
+  border-inline-start: 4px solid var(--military-gold);
+  background: rgba(230, 179, 26, 0.07);
+  box-shadow: var(--shadow);
+}
+
+.thread-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
+}
+
+.thread-item-note {
+  margin: 0.35rem 0 0;
+  padding: 0.45rem 0.65rem;
+  background: var(--bg);
+  border-radius: 8px;
+  font-size: 0.86rem;
+}
+
+

@@ -29,7 +29,7 @@
     </span>
   </div>
 
-  <form method="post" action="/upload" enctype="multipart/form-data">
+  <form method="post" action="/upload" enctype="multipart/form-data" data-upload-progress="true" data-max-upload-mb="{{ max_upload_mb }}">
     <!-- Row 1: Primary Selection & Submit -->
     <div class="upload-bar-row upload-bar-row-primary">
       <div class="upload-bar-field">
@@ -214,6 +214,12 @@
           <tr>
             <td>
               <strong>{{ item.original_filename }}</strong>
+              {% if item.parent_transfer_id.is_some() %}
+              <span class="badge">↩ {% if is_rtl %}رد{% else %}Reply{% endif %}</span>
+              {% endif %}
+              {% if item.thread_count > 1 %}
+              <span class="badge badge-gold mono">💬 {{ item.thread_count }}</span>
+              {% endif %}
               {% if item.is_quarantined %}
               <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
               {% else if item.security_status == "SUSPICIOUS" %}
@@ -280,6 +286,12 @@
           <tr id="sent-row-{{ item.id }}">
             <td>
               <strong>{{ item.original_filename }}</strong>
+              {% if item.parent_transfer_id.is_some() %}
+              <span class="badge">↩ {% if is_rtl %}رد{% else %}Reply{% endif %}</span>
+              {% endif %}
+              {% if item.thread_count > 1 %}
+              <span class="badge badge-gold mono">💬 {{ item.thread_count }}</span>
+              {% endif %}
               {% if item.is_quarantined %}
               <span class="badge badge-revoked">🔒 {% if is_rtl %}حجر أمني{% else %}QUARANTINED{% endif %}</span>
               {% else if item.security_status == "SUSPICIOUS" %}

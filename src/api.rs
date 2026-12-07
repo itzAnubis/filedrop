@@ -194,3 +194,43 @@ pub async fn soft_delete_handler(
         Err(_) => json_error(StatusCode::NOT_FOUND, "Transfer not found"),
     }
 }
+
+pub async fn unread_inbox_count(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(user) = crate::auth::extract_auth_user(&state, &headers) else {
+        return Json(serde_json::json!({ "unread": 0 })).into_response();
+    };
+    let conn = state.db.lock().unwrap();
+    let inbox = db::list_recipient_inbox(&conn, user.id, &user.department).unwrap_or_default();
+    let mut unread = 0usize;
+    let mut latest_id: Option<String> = None;
+    let mut latest_filename: Option<String> = None;
+
+    for item in inbox {
+        if item.sender_id == user.id {
+            continue;
+        }
+        let viewed: bool = conn
+            .query_row(
+                "SELECT CASE WHEN first_viewed_at IS NOT NULL THEN 1 ELSE 0 END
+                 FROM transfer_recipients
+                 WHERE transfer_id = ?1 AND user_id = ?2",
+                params![item.id, user.id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )
+            .unwrap_or(false);
+        if !viewed {
+            unread += 1;
+            if latest_id.is_none() {
+                latest_id = Some(item.id);
+                latest_filename = Some(item.original_filename);
+            }
+        }
+    }
+
+    Json(serde_json::json!({
+        "unread": unread,
+        "latest_id": latest_id,
+        "latest_filename": latest_filename,
+    }))
+    .into_response()
+}

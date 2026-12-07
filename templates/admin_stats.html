@@ -27,6 +27,12 @@
   </div>
 
   <div class="scope-actions">
+    {% if is_admin %}
+    <a class="btn btn-primary btn-sm" href="/admin/stats/backup-db">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+      <span>{% if is_rtl %}نسخ احتياطي للقاعدة{% else %}Backup DB{% endif %}</span>
+    </a>
+    {% endif %}
     <a class="btn btn-secondary btn-sm" href="/admin/stats">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
       <span>{% if is_rtl %}تحديث{% else %}Refresh{% endif %}</span>
@@ -37,6 +43,18 @@
     </button>
   </div>
 </div>
+
+{% match flash_ok %}
+{% when Some with (msg) %}
+<div class="alert alert-ok">{{ msg }}</div>
+{% when None %}
+{% endmatch %}
+
+{% match flash_err %}
+{% when Some with (err) %}
+<div class="alert alert-error">{{ err }}</div>
+{% when None %}
+{% endmatch %}
 
 <!-- 3-Column Hero Gradient KPI Cards -->
 <div class="hero-kpi-grid">
@@ -124,6 +142,73 @@
     <div class="status-tile-value mono">{{ top_senders.len() }}</div>
   </div>
 </div>
+
+<!-- Storage & Disk Usage Panel + Retention Purge -->
+<section class="card card-accent-blue" style="margin-bottom:1.25rem;">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span class="icon-badge-blue" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+      </span>
+      <span>{% if is_rtl %}مساحة التخزين وتنظيف الملفات المشفّرة{% else %}Storage &amp; Encrypted Blob Cleanup{% endif %}</span>
+    </div>
+    <span class="badge badge-gold mono">
+      {{ storage.display_bytes(storage.disk_total_bytes, is_rtl) }} ({{ storage.disk_file_count }} {% if is_rtl %}ملف على القرص{% else %}files on disk{% endif %})
+    </span>
+  </div>
+
+  <div class="status-strip-grid" style="margin-bottom:1rem;">
+    <div class="status-tile status-tile-emerald">
+      <div class="status-tile-label">{% if is_rtl %}ملفات نشطة ({{ storage.active_count }}){% else %}Active Blobs ({{ storage.active_count }}){% endif %}</div>
+      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.active_bytes, is_rtl) }}</div>
+    </div>
+    <div class="status-tile status-tile-amber">
+      <div class="status-tile-label">{% if is_rtl %}مؤرشفة ({{ storage.archived_count }}){% else %}Archived Blobs ({{ storage.archived_count }}){% endif %}</div>
+      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.archived_bytes, is_rtl) }}</div>
+    </div>
+    <div class="status-tile status-tile-red">
+      <div class="status-tile-label">{% if is_rtl %}محذوفة / ملغاة ({{ storage.deleted_count }}){% else %}Deleted / Revoked ({{ storage.deleted_count }}){% endif %}</div>
+      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.deleted_bytes, is_rtl) }}</div>
+    </div>
+    <div class="status-tile status-tile-sky">
+      <div class="status-tile-label">{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}</div>
+      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.drive_bytes, is_rtl) }}</div>
+    </div>
+    <div class="status-tile status-tile-purple">
+      <div class="status-tile-label">{% if is_rtl %}مكتبة البرامج{% else %}Programs Library{% endif %}</div>
+      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.program_bytes, is_rtl) }}</div>
+    </div>
+    <div class="status-tile status-tile-rose">
+      <div class="status-tile-label">{% if is_rtl %}تم تنظيفها سابقاً{% else %}Purged Blobs{% endif %}</div>
+      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.purged_count }}</div>
+    </div>
+  </div>
+
+  {% if is_admin %}
+  <form method="post" action="/admin/stats/purge-blobs"
+        onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف الملفات المشفرة القديمة من القرص؟ ستبقى سجلات التدقيق سليمة 100%.{% else %}Permanently remove matching encrypted blob files from disk? Audit logs and transfer history remain intact.{% endif %}')"
+        style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;background:var(--bg);padding:0.75rem 0.95rem;border-radius:10px;border:1px solid var(--border);">
+    <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
+      <label for="older_than_days" style="margin:0;font-size:0.84rem;font-weight:700;">
+        {% if is_rtl %}تنظيف الملفات المحذوفة/الملغاة الأقدم من (أيام):{% else %}Purge deleted/revoked blobs older than (days):{% endif %}
+      </label>
+      <input id="older_than_days" name="older_than_days" type="number" min="0" max="3650" value="30" style="width:90px;">
+      <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;font-size:0.83rem;cursor:pointer;">
+        <input type="checkbox" name="include_expired" value="1">
+        <span>{% if is_rtl %}تضمين الملفات منتهية الصلاحية{% else %}Also include expired transfers{% endif %}</span>
+      </label>
+    </div>
+    <div style="display:flex;align-items:center;gap:0.65rem;">
+      <span class="muted mono" style="font-size:0.8rem;">
+        {% if is_rtl %}قابل للتنظيف حالياً: {{ storage.purgeable_count }} ({{ storage.display_bytes(storage.purgeable_bytes, is_rtl) }}){% else %}Eligible now: {{ storage.purgeable_count }} ({{ storage.display_bytes(storage.purgeable_bytes, is_rtl) }}){% endif %}
+      </span>
+      <button type="submit" class="btn btn-danger btn-sm">
+        {% if is_rtl %}تنظيف القرص الآن{% else %}Purge Old Blobs{% endif %}
+      </button>
+    </div>
+  </form>
+  {% endif %}
+</section>
 
 <!-- Department Readiness Board + Top Senders Panel -->
 <div class="grid-2-equal">

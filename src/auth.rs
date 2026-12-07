@@ -325,6 +325,7 @@ pub struct LoginForm {
 struct LoginTemplate {
     is_rtl: bool,
     client_ip: String,
+    #[allow(dead_code)]
     current_user: Option<db::UserRecord>,
     error: Option<String>,
     next_url: String,

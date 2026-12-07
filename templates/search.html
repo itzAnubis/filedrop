@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}البحث الشامل - FileDrop{% else %}Global Search - FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}البحث الشامل في الخزنة{% else %}Global Vault Search{% endif %}{% endblock %}
+
+{% block content %}
+<div class="card card-accent-gold" style="margin-bottom:1.25rem;">
+  <form method="get" action="/search" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+    <input type="search" name="q" value="{{ query }}" autofocus
+           placeholder="{% if is_rtl %}ابحث باسم الملف أو المجلد أو المرسل عبر كل الخزنة...{% else %}Search files, folders, programs, or transfers across the vault...{% endif %}"
+           style="flex:1;min-width:220px;">
+    <button type="submit" class="btn btn-primary">{% if is_rtl %}بحث{% else %}Search{% endif %}</button>
+  </form>
+</div>
+
+{% if !query.is_empty() %}
+<div class="card card-accent-blue" style="margin-bottom:1.25rem;">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span>📁 {% if is_rtl %}ملفات المجلدات المشتركة{% else %}Shared Drive Files{% endif %}</span>
+    </div>
+    <span class="badge badge-gold mono">{{ drive_hits.len() }}</span>
+  </div>
+  {% if drive_hits.is_empty() %}
+  <p class="muted" style="margin:0;">{% if is_rtl %}لا توجد نتائج في المجلدات المشتركة.{% else %}No matching files in Shared Drives.{% endif %}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+          <th>{% if is_rtl %}المجلد المشترك{% else %}Shared Drive{% endif %}</th>
+          <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+          <th>{% if is_rtl %}بواسطة{% else %}Uploaded By{% endif %}</th>
+          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in drive_hits %}
+        <tr>
+          <td><strong>{{ h.file_name }}</strong></td>
+          <td>{{ h.drive_name }}</td>
+          <td class="mono">{{ h.display_size(is_rtl) }}</td>
+          <td>{{ h.uploaded_by_name }}</td>
+          <td>
+            <div class="actions-row">
+              <a class="btn btn-secondary btn-sm" href="/drives/{{ h.drive_id }}/files/{{ h.file_id }}/preview">{% if is_rtl %}معاينة{% else %}Preview{% endif %}</a>
+              <a class="btn btn-primary btn-sm" href="/drives/{{ h.drive_id }}/files/{{ h.file_id }}/download">{% if is_rtl %}تنزيل{% else %}Download{% endif %}</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card card-accent-mint" style="margin-bottom:1.25rem;">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span>📨 {% if is_rtl %}الملفات المرسلة والواردة{% else %}Transfers (Inbox &amp; Sent){% endif %}</span>
+    </div>
+    <span class="badge badge-gold mono">{{ transfer_hits.len() }}</span>
+  </div>
+  {% if transfer_hits.is_empty() %}
+  <p class="muted" style="margin:0;">{% if is_rtl %}لا توجد نتائج في التحويلات.{% else %}No matching transfers.{% endif %}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+          <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+          <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
+          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in transfer_hits %}
+        <tr>
+          <td><strong>{{ t.original_filename }}</strong> <span class="short-link-box">/d/{{ t.id }}</span></td>
+          <td class="mono">{{ t.display_size(is_rtl) }}</td>
+          <td><span class="badge">{{ t.status }}</span></td>
+          <td><a class="btn btn-primary btn-sm" href="/d/{{ t.id }}">{% if is_rtl %}فتح{% else %}Open{% endif %}</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card card-accent-gold">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span>💻 {% if is_rtl %}مكتبة البرامج{% else %}Programs Library{% endif %}</span>
+    </div>
+    <span class="badge badge-gold mono">{{ program_hits.len() }}</span>
+  </div>
+  {% if program_hits.is_empty() %}
+  <p class="muted" style="margin:0;">{% if is_rtl %}لا توجد نتائج في مكتبة البرامج.{% else %}No matching programs.{% endif %}</p>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}البرنامج{% else %}Program{% endif %}</th>
+          <th>{% if is_rtl %}التصنيف{% else %}Category{% endif %}</th>
+          <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in program_hits %}
+        <tr>
+          <td><strong>{{ p.title }}</strong> <span class="muted mono">({{ p.original_filename }})</span></td>
+          <td><span class="badge">{{ p.category }}</span></td>
+          <td class="mono">{{ p.display_size(is_rtl) }}</td>
+          <td><a class="btn btn-primary btn-sm" href="/programs/{{ p.id }}/download">{% if is_rtl %}تنزيل{% else %}Download{% endif %}</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

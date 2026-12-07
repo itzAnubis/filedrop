@@ -5,7 +5,8 @@ use crate::{
     db,
     state::AppState,
     transfer_service::{
-        execute_download, process_multipart_upload_many, DownloadError, UploadError,
+        execute_download, process_multipart_upload_many, process_multipart_upload_reply,
+        DownloadError, ReplyThreadTarget, UploadError,
     },
 };
 use askama::Template;
@@ -29,6 +30,7 @@ struct DashboardTemplate {
     inbox: Vec<db::TransferSummary>,
     sent: Vec<db::TransferSummary>,
     state_ver: i64,
+    max_upload_mb: usize,
     flash_ok: Option<String>,
     flash_err: Option<String>,
 }
@@ -41,10 +43,15 @@ struct DropGateTemplate {
     current_user: Option<db::UserRecord>,
     info: db::TransferGateInfo,
     is_sender: bool,
+    can_reply: bool,
     recipients: Vec<db::RecipientActivity>,
+    thread_items: Vec<db::ThreadTransferItem>,
     state_ver: i64,
+    max_upload_mb: usize,
     error: Option<String>,
     unavailable_reason: Option<String>,
+    flash_ok: Option<String>,
+    flash_err: Option<String>,
 }
 
 #[derive(Template)]
@@ -96,6 +103,7 @@ pub async fn dashboard_page(
         inbox,
         sent,
         state_ver,
+        max_upload_mb: state.max_upload_mb,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })
@@ -199,6 +207,7 @@ pub async fn drop_gate_page(
     Path(transfer_id): Path<String>,
     headers: HeaderMap,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Query(q): Query<DashboardQuery>,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
         return Redirect::to(&format!("/login?next=/d/{}", transfer_id)).into_response();
@@ -230,6 +239,7 @@ pub async fn drop_gate_page(
 
     let unavailable_reason = check_gate_availability(&conn, &info, &user, is_rtl);
     let is_sender = user.id == info.sender_id;
+    let can_reply = unavailable_reason.is_none() && info.deleted_at.is_none();
 
     let recipients = if is_sender {
         db::list_transfer_recipients(&conn, &transfer_id).unwrap_or_default()
@@ -237,17 +247,135 @@ pub async fn drop_gate_page(
         Vec::new()
     };
 
+    let eff_thread = info.thread_id.as_deref().unwrap_or(&info.id);
+    let thread_items = db::list_thread_transfers(
+        &conn,
+        eff_thread,
+        user.id,
+        &user.department,
+        user.role == "admin",
+    )
+    .unwrap_or_default();
+
     render_html(DropGateTemplate {
         is_rtl,
         client_ip,
         current_user: Some(user),
         info,
         is_sender,
+        can_reply,
         recipients,
+        thread_items,
         state_ver,
+        max_upload_mb: state.max_upload_mb,
         error: None,
         unavailable_reason,
+        flash_ok: translate_flash(q.ok, is_rtl),
+        flash_err: translate_flash(q.err, is_rtl),
     })
+}
+
+pub async fn ui_reply_transfer(
+    State(state): State<AppState>,
+    Path(parent_id): Path<String>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    multipart: Multipart,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to(&format!("/login?next=/d/{}", parent_id)).into_response();
+    };
+
+    let is_rtl = is_rtl_request(&headers);
+    let sender_ip = extract_client_ip(&headers, addr);
+
+    let (eff_thread_id, vis_mode, target_dept, recipient_ids) = {
+        let conn = state.db.lock().unwrap();
+        let Ok(Some(parent)) = db::get_transfer_gate_info(&conn, &parent_id) else {
+            return (StatusCode::NOT_FOUND, "Transfer not found").into_response();
+        };
+        if check_gate_availability(&conn, &parent, &user, is_rtl).is_some() {
+            return Redirect::to(&format!("/d/{}?err=reply_forbidden", parent_id)).into_response();
+        }
+
+        let thread_id = parent
+            .thread_id
+            .clone()
+            .unwrap_or_else(|| parent.id.clone());
+
+        if parent.visibility_mode == "department" && user.id == parent.sender_id {
+            (
+                thread_id,
+                "department".to_string(),
+                parent.target_department.clone(),
+                Vec::new(),
+            )
+        } else if parent.visibility_mode == "link_only" && user.id == parent.sender_id {
+            (thread_id, "link_only".to_string(), None, Vec::new())
+        } else {
+            // Collect all participants (parent sender + explicit recipients) excluding the replier
+            let mut recips: Vec<i64> = Vec::new();
+            if parent.sender_id != user.id {
+                recips.push(parent.sender_id);
+            }
+            if let Ok(existing) = db::list_transfer_recipients(&conn, &parent_id) {
+                for r in existing {
+                    if r.user_id != user.id && !recips.contains(&r.user_id) {
+                        recips.push(r.user_id);
+                    }
+                }
+            }
+            // Fallback: if replying to own drop with no explicit recipients yet, keep link_only or self
+            if recips.is_empty() {
+                if parent.visibility_mode == "department" && parent.target_department.is_some() {
+                    (
+                        thread_id,
+                        "department".to_string(),
+                        parent.target_department.clone(),
+                        Vec::new(),
+                    )
+                } else {
+                    (thread_id, "link_only".to_string(), None, Vec::new())
+                }
+            } else {
+                (thread_id, "specific_users".to_string(), None, recips)
+            }
+        }
+    };
+
+    let target = ReplyThreadTarget {
+        parent_transfer_id: &parent_id,
+        thread_id: &eff_thread_id,
+        visibility_mode: &vis_mode,
+        target_department: target_dept.as_deref(),
+        recipient_ids: &recipient_ids,
+    };
+
+    match process_multipart_upload_reply(&state, user.id, &sender_ip, multipart, target).await {
+        Ok(created_list) => {
+            if let Some(first) = created_list.first() {
+                Redirect::to(&format!("/d/{}?ok=reply_sent:{}", first.id, first.id)).into_response()
+            } else {
+                Redirect::to(&format!("/d/{}?err=empty_file", parent_id)).into_response()
+            }
+        }
+        Err(UploadError::EmptyFile | UploadError::ReadFailed(_)) => {
+            Redirect::to(&format!("/d/{}?err=empty_file", parent_id)).into_response()
+        }
+        Err(UploadError::FileTooLarge(_)) => {
+            Redirect::to(&format!("/d/{}?err=file_too_large", parent_id)).into_response()
+        }
+        Err(UploadError::BlockedMalicious(_)) => {
+            Redirect::to(&format!("/d/{}?err=blocked_file", parent_id)).into_response()
+        }
+        Err(UploadError::EncryptFailed(_)) => {
+            Redirect::to(&format!("/d/{}?err=encrypt_failed", parent_id)).into_response()
+        }
+        Err(UploadError::DiskWriteFailed(_)) => {
+            Redirect::to(&format!("/d/{}?err=disk_error", parent_id)).into_response()
+        }
+        Err(_) => Redirect::to(&format!("/d/{}?err=db_error", parent_id)).into_response(),
+    }
 }
 
 pub async fn ui_download_transfer(
@@ -274,11 +402,21 @@ pub async fn ui_download_transfer(
             };
             let unavailable_reason = check_gate_availability(&conn, &info, &user, is_rtl);
             let is_sender = user.id == info.sender_id;
+            let can_reply = unavailable_reason.is_none() && info.deleted_at.is_none();
             let recipients = if is_sender {
                 db::list_transfer_recipients(&conn, &transfer_id).unwrap_or_default()
             } else {
                 Vec::new()
             };
+            let eff_thread = info.thread_id.as_deref().unwrap_or(&info.id);
+            let thread_items = db::list_thread_transfers(
+                &conn,
+                eff_thread,
+                user.id,
+                &user.department,
+                user.role == "admin",
+            )
+            .unwrap_or_default();
             let err_msg = match err {
                 DownloadError::InvalidPin => {
                     if is_rtl { "رمز PIN غير صحيح." } else { "Invalid PIN." }
@@ -296,10 +434,15 @@ pub async fn ui_download_transfer(
                 current_user: Some(user),
                 info,
                 is_sender,
+                can_reply,
                 recipients,
+                thread_items,
                 state_ver,
+                max_upload_mb: state.max_upload_mb,
                 error: Some(err_msg.to_string()),
                 unavailable_reason,
+                flash_ok: None,
+                flash_err: None,
             })
         }
     }

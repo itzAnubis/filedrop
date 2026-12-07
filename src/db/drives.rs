@@ -118,6 +118,81 @@ pub struct DriveFileRecord {
     pub security_flags: String,
     pub uploaded_by_name: String,
     pub updated_at: String,
+    pub checked_out_by: Option<i64>,
+    pub checked_out_by_name: Option<String>,
+    pub checked_out_at: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveFileVersionRecord {
+    pub version_num: i64,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub sha256_hash: String,
+    pub uploaded_by_name: String,
+    pub download_count: i64,
+    pub created_at: String,
+    pub is_current: bool,
+}
+
+impl DriveFileVersionRecord {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        crate::db::transfers::format_size(self.file_size_bytes, *is_rtl)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveTrashFolder {
+    pub id: String,
+    pub name: String,
+    pub deleted_at: String,
+    pub deleted_by_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveTrashFile {
+    pub id: String,
+    pub name: String,
+    pub file_size_bytes: i64,
+    pub deleted_at: String,
+    pub deleted_by_name: String,
+}
+
+impl DriveTrashFile {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        crate::db::transfers::format_size(self.file_size_bytes, *is_rtl)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveFolderOption {
+    pub id: String,
+    pub path_label: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DriveZipEntry {
+    pub rel_path: String,
+    pub stored_blob_name: String,
+    pub nonce_hex: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct GlobalDriveHit {
+    pub drive_id: String,
+    pub drive_name: String,
+    pub file_id: String,
+    pub folder_id: Option<String>,
+    pub file_name: String,
+    pub file_size_bytes: i64,
+    pub uploaded_by_name: String,
+    pub updated_at: String,
+}
+
+impl GlobalDriveHit {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        crate::db::transfers::format_size(self.file_size_bytes, *is_rtl)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -307,6 +382,8 @@ pub fn init_drive_schema(conn: &Connection) -> Result<()> {
         "ALTER TABLE drive_file_versions ADD COLUMN security_flags TEXT NOT NULL DEFAULT ''",
         [],
     );
+    let _ = conn.execute("ALTER TABLE drive_files ADD COLUMN checked_out_by INTEGER", []);
+    let _ = conn.execute("ALTER TABLE drive_files ADD COLUMN checked_out_at TEXT", []);
     Ok(())
 }
 
@@ -831,10 +908,12 @@ pub fn list_folder_contents(
         "SELECT f.id, f.drive_id, f.folder_id, f.name, f.current_version,
                 v.mime_type, v.file_size_bytes, v.download_count, v.preview_count,
                 v.is_quarantined, v.security_status, v.security_flags,
-                u.full_name, f.updated_at
+                u.full_name, f.updated_at,
+                f.checked_out_by, cu.full_name, f.checked_out_at
          FROM drive_files f
          JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
          JOIN users u ON u.id = v.uploaded_by
+         LEFT JOIN users cu ON cu.id = f.checked_out_by
          WHERE f.drive_id = ?1
            AND f.deleted_at IS NULL
            AND ((?2 IS NULL AND f.folder_id IS NULL) OR f.folder_id = ?2)
@@ -856,6 +935,9 @@ pub fn list_folder_contents(
             security_flags: row.get(11)?,
             uploaded_by_name: row.get(12)?,
             updated_at: row.get(13)?,
+            checked_out_by: row.get(14)?,
+            checked_out_by_name: row.get(15)?,
+            checked_out_at: row.get(16)?,
         })
     })?;
     for r in rows {
@@ -1361,6 +1443,617 @@ pub fn list_drive_events(
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
+    }
+    Ok(out)
+}
+
+/// Lists all versions of a file in a shared drive (newest first).
+pub fn list_drive_file_versions(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+) -> Result<Option<(String, Option<String>, Vec<DriveFileVersionRecord>)>> {
+    let meta: Option<(String, Option<String>, i64)> = conn
+        .query_row(
+            "SELECT name, folder_id, current_version FROM drive_files WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NULL",
+            params![file_id, drive_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((file_name, folder_id, current_ver)) = meta else {
+        return Ok(None);
+    };
+
+    let mut stmt = conn.prepare(
+        "SELECT v.version_num, v.mime_type, v.file_size_bytes, v.sha256_hash,
+                u.full_name, v.download_count, v.created_at
+         FROM drive_file_versions v
+         JOIN users u ON u.id = v.uploaded_by
+         WHERE v.file_id = ?1
+         ORDER BY v.version_num DESC",
+    )?;
+    let rows = stmt.query_map(params![file_id], |r| {
+        let ver: i64 = r.get(0)?;
+        Ok(DriveFileVersionRecord {
+            version_num: ver,
+            mime_type: r.get(1)?,
+            file_size_bytes: r.get(2)?,
+            sha256_hash: r.get(3)?,
+            uploaded_by_name: r.get(4)?,
+            download_count: r.get(5)?,
+            created_at: r.get(6)?,
+            is_current: ver == current_ver,
+        })
+    })?;
+    let versions: Vec<DriveFileVersionRecord> = rows.collect::<Result<Vec<_>>>()?;
+    Ok(Some((file_name, folder_id, versions)))
+}
+
+/// Loads blob info for a specific historical version of a drive file.
+pub fn get_drive_file_version_for_download(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    version_num: i64,
+) -> Result<Option<DriveFileBlobInfo>> {
+    conn.query_row(
+        "SELECT f.id, f.drive_id, f.folder_id, f.name, v.version_num, v.mime_type,
+                v.file_size_bytes, v.stored_blob_name, v.sha256_hash, v.nonce_hex,
+                v.is_quarantined, v.security_status, v.security_flags,
+                u.full_name, v.created_at
+         FROM drive_files f
+         JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = ?3
+         JOIN users u ON u.id = v.uploaded_by
+         WHERE f.id = ?1 AND f.drive_id = ?2 AND f.deleted_at IS NULL",
+        params![file_id, drive_id, version_num],
+        |row| {
+            Ok(DriveFileBlobInfo {
+                file_id: row.get(0)?,
+                drive_id: row.get(1)?,
+                folder_id: row.get(2)?,
+                name: row.get(3)?,
+                version_num: row.get(4)?,
+                mime_type: row.get(5)?,
+                file_size_bytes: row.get(6)?,
+                stored_blob_name: row.get(7)?,
+                sha256_hash: row.get(8)?,
+                nonce_hex: row.get(9)?,
+                is_quarantined: row.get::<_, i64>(10)? != 0,
+                security_status: row.get(11)?,
+                security_flags: row.get(12)?,
+                uploaded_by_name: row.get(13)?,
+                created_at: row.get(14)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Rolls back `drive_files.current_version` to an existing version number and logs a ROLLBACK event.
+pub fn rollback_drive_file_version(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    target_version: i64,
+    actor_user_id: i64,
+) -> Result<bool> {
+    let exists: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM drive_file_versions v
+         JOIN drive_files f ON f.id = v.file_id
+         WHERE f.id = ?1 AND f.drive_id = ?2 AND f.deleted_at IS NULL AND v.version_num = ?3",
+        params![file_id, drive_id, target_version],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Ok(false);
+    }
+
+    let changed = conn.execute(
+        "UPDATE drive_files
+         SET current_version = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?2 AND drive_id = ?3 AND deleted_at IS NULL",
+        params![target_version, file_id, drive_id],
+    )?;
+    if changed > 0 {
+        let rev = next_drive_revision(conn, drive_id)?;
+        let _ = log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            Some(file_id),
+            None,
+            Some(target_version),
+            actor_user_id,
+            "ROLLBACK",
+            &format!("Rolled back file to v{}", target_version),
+        );
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Checks out (locks) a drive file for editing by `actor_user_id`.
+/// Returns `Ok(Ok(()))` if checked out, or `Ok(Err(holder_name))` if locked by another user.
+pub fn checkout_drive_file(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    actor_user_id: i64,
+) -> Result<std::result::Result<(), String>> {
+    let existing: Option<(Option<i64>, Option<String>)> = conn
+        .query_row(
+            "SELECT f.checked_out_by, u.full_name
+             FROM drive_files f
+             LEFT JOIN users u ON u.id = f.checked_out_by
+             WHERE f.id = ?1 AND f.drive_id = ?2 AND f.deleted_at IS NULL",
+            params![file_id, drive_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((holder_id, holder_name)) = existing else {
+        return Ok(Err("File not found".to_string()));
+    };
+    if let Some(hid) = holder_id
+        && hid != actor_user_id
+    {
+        return Ok(Err(holder_name.unwrap_or_else(|| "another user".to_string())));
+    }
+
+    conn.execute(
+        "UPDATE drive_files
+         SET checked_out_by = ?1, checked_out_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?2 AND drive_id = ?3",
+        params![actor_user_id, file_id, drive_id],
+    )?;
+    let rev = next_drive_revision(conn, drive_id)?;
+    let _ = log_drive_event(
+        conn,
+        drive_id,
+        rev,
+        Some(file_id),
+        None,
+        None,
+        actor_user_id,
+        "RENAME",
+        "Checked out file for editing",
+    );
+    Ok(Ok(()))
+}
+
+/// Releases a file checkout lock (allowed for the lock holder or a drive manager/admin).
+pub fn checkin_drive_file(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    actor_user_id: i64,
+    is_manager: bool,
+) -> Result<bool> {
+    let changed = if is_manager {
+        conn.execute(
+            "UPDATE drive_files SET checked_out_by = NULL, checked_out_at = NULL
+             WHERE id = ?1 AND drive_id = ?2 AND checked_out_by IS NOT NULL",
+            params![file_id, drive_id],
+        )?
+    } else {
+        conn.execute(
+            "UPDATE drive_files SET checked_out_by = NULL, checked_out_at = NULL
+             WHERE id = ?1 AND drive_id = ?2 AND checked_out_by = ?3",
+            params![file_id, drive_id, actor_user_id],
+        )?
+    };
+    if changed > 0 {
+        let rev = next_drive_revision(conn, drive_id)?;
+        let _ = log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            Some(file_id),
+            None,
+            None,
+            actor_user_id,
+            "RESTORE",
+            "Checked in (unlocked) file",
+        );
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Moves a drive file to another folder (`dest_folder_id = None` moves to drive root).
+pub fn move_drive_file(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    dest_folder_id: Option<&str>,
+    actor_user_id: i64,
+) -> Result<bool> {
+    if let Some(dfid) = dest_folder_id {
+        let exists: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM drive_folders WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NULL",
+            params![dfid, drive_id],
+            |r| r.get(0),
+        )?;
+        if exists == 0 {
+            return Ok(false);
+        }
+    }
+
+    let changed = conn.execute(
+        "UPDATE drive_files
+         SET folder_id = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?2 AND drive_id = ?3 AND deleted_at IS NULL",
+        params![dest_folder_id, file_id, drive_id],
+    )?;
+    if changed > 0 {
+        let rev = next_drive_revision(conn, drive_id)?;
+        let _ = log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            Some(file_id),
+            dest_folder_id,
+            None,
+            actor_user_id,
+            "MOVE",
+            "Moved file to another folder",
+        );
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Lists all active folders in a drive with full path labels (for Move-to-Folder dropdown).
+pub fn list_all_drive_folders(conn: &Connection, drive_id: &str) -> Result<Vec<DriveFolderOption>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, parent_id, name FROM drive_folders
+         WHERE drive_id = ?1 AND deleted_at IS NULL
+         ORDER BY name COLLATE NOCASE ASC",
+    )?;
+    let rows: Vec<(String, Option<String>, String)> = stmt
+        .query_map(params![drive_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<Vec<_>>>()?;
+
+    let by_id: std::collections::HashMap<String, (Option<String>, String)> = rows
+        .iter()
+        .map(|(id, pid, name)| (id.clone(), (pid.clone(), name.clone())))
+        .collect();
+
+    let mut out = Vec::with_capacity(rows.len());
+    for (id, _, _) in rows {
+        let mut parts = Vec::new();
+        let mut cur = Some(id.clone());
+        let mut guard = 0;
+        while let Some(cid) = cur {
+            if guard > 32 {
+                break;
+            }
+            guard += 1;
+            if let Some((pid, name)) = by_id.get(&cid) {
+                parts.push(name.clone());
+                cur = pid.clone();
+            } else {
+                break;
+            }
+        }
+        parts.reverse();
+        out.push(DriveFolderOption {
+            id,
+            path_label: parts.join(" / "),
+        });
+    }
+    out.sort_by(|a, b| a.path_label.to_lowercase().cmp(&b.path_label.to_lowercase()));
+    Ok(out)
+}
+
+/// Lists soft-deleted folders and files in a drive (Recycle Bin).
+pub fn list_drive_trash(
+    conn: &Connection,
+    drive_id: &str,
+) -> Result<(Vec<DriveTrashFolder>, Vec<DriveTrashFile>)> {
+    let mut fstmt = conn.prepare(
+        "SELECT f.id, f.name, f.deleted_at, COALESCE(u.full_name, 'Admin')
+         FROM drive_folders f
+         LEFT JOIN users u ON u.id = f.deleted_by
+         WHERE f.drive_id = ?1 AND f.deleted_at IS NOT NULL
+         ORDER BY f.deleted_at DESC",
+    )?;
+    let folders: Vec<DriveTrashFolder> = fstmt
+        .query_map(params![drive_id], |r| {
+            Ok(DriveTrashFolder {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                deleted_at: r.get(2)?,
+                deleted_by_name: r.get(3)?,
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.name, v.file_size_bytes, f.deleted_at, COALESCE(u.full_name, 'Admin')
+         FROM drive_files f
+         JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
+         LEFT JOIN users u ON u.id = f.deleted_by
+         WHERE f.drive_id = ?1 AND f.deleted_at IS NOT NULL
+         ORDER BY f.deleted_at DESC",
+    )?;
+    let files: Vec<DriveTrashFile> = stmt
+        .query_map(params![drive_id], |r| {
+            Ok(DriveTrashFile {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                file_size_bytes: r.get(2)?,
+                deleted_at: r.get(3)?,
+                deleted_by_name: r.get(4)?,
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok((folders, files))
+}
+
+pub fn restore_drive_file(
+    conn: &Connection,
+    drive_id: &str,
+    file_id: &str,
+    actor_user_id: i64,
+) -> Result<bool> {
+    // If the parent folder is still deleted, restore the file to drive root so it's immediately visible
+    let parent_deleted: bool = conn
+        .query_row(
+            "SELECT CASE WHEN f.folder_id IS NOT NULL AND EXISTS(
+                SELECT 1 FROM drive_folders d WHERE d.id = f.folder_id AND d.deleted_at IS NOT NULL
+            ) THEN 1 ELSE 0 END
+             FROM drive_files f WHERE f.id = ?1 AND f.drive_id = ?2",
+            params![file_id, drive_id],
+            |r| Ok(r.get::<_, i64>(0)? != 0),
+        )
+        .unwrap_or(false);
+
+    let changed = if parent_deleted {
+        conn.execute(
+            "UPDATE drive_files SET deleted_at = NULL, deleted_by = NULL, folder_id = NULL
+             WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NOT NULL",
+            params![file_id, drive_id],
+        )?
+    } else {
+        conn.execute(
+            "UPDATE drive_files SET deleted_at = NULL, deleted_by = NULL
+             WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NOT NULL",
+            params![file_id, drive_id],
+        )?
+    };
+    if changed > 0 {
+        let rev = next_drive_revision(conn, drive_id)?;
+        let _ = log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            Some(file_id),
+            None,
+            None,
+            actor_user_id,
+            "RESTORE",
+            "Restored file from Recycle Bin",
+        );
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+pub fn restore_drive_folder(
+    conn: &Connection,
+    drive_id: &str,
+    folder_id: &str,
+    actor_user_id: i64,
+) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE drive_folders SET deleted_at = NULL, deleted_by = NULL
+         WHERE id = ?1 AND drive_id = ?2 AND deleted_at IS NOT NULL",
+        params![folder_id, drive_id],
+    )?;
+    if changed > 0 {
+        let _ = conn.execute(
+            "UPDATE drive_files SET deleted_at = NULL, deleted_by = NULL
+             WHERE folder_id = ?1 AND drive_id = ?2 AND deleted_at IS NOT NULL",
+            params![folder_id, drive_id],
+        );
+        let rev = next_drive_revision(conn, drive_id)?;
+        let _ = log_drive_event(
+            conn,
+            drive_id,
+            rev,
+            None,
+            Some(folder_id),
+            None,
+            actor_user_id,
+            "RESTORE",
+            "Restored folder from Recycle Bin",
+        );
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Returns total active bytes stored in a shared drive (for quota enforcement & progress bar).
+pub fn get_drive_used_bytes(conn: &Connection, drive_id: &str) -> Result<i64> {
+    conn.query_row(
+        "SELECT COALESCE(SUM(v.file_size_bytes), 0)
+         FROM drive_files f
+         JOIN drive_file_versions v ON v.file_id = f.id
+         WHERE f.drive_id = ?1 AND f.deleted_at IS NULL",
+        params![drive_id],
+        |r| r.get(0),
+    )
+}
+
+/// Ensures nested subfolders exist for a whole-folder upload (e.g. `["Project", "Docs"]`),
+/// returning the leaf folder ID.
+pub fn ensure_subfolder_path(
+    conn: &Connection,
+    drive_id: &str,
+    base_folder_id: Option<&str>,
+    rel_dirs: &[&str],
+    actor_user_id: i64,
+) -> Result<Option<String>> {
+    let mut current: Option<String> = base_folder_id.map(String::from);
+    for raw_dir in rel_dirs {
+        let clean = raw_dir.trim();
+        if clean.is_empty() || clean == "." || clean == ".." {
+            continue;
+        }
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT id FROM drive_folders
+                 WHERE drive_id = ?1 AND deleted_at IS NULL
+                   AND ((?2 IS NULL AND parent_id IS NULL) OR parent_id = ?2)
+                   AND LOWER(name) = LOWER(?3)
+                 LIMIT 1",
+                params![drive_id, current.as_deref(), clean],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(fid) = existing {
+            current = Some(fid);
+        } else {
+            let new_id = crate::crypto::generate_short_code(8);
+            create_subfolder(conn, drive_id, &new_id, current.as_deref(), clean, None, actor_user_id)?;
+            current = Some(new_id);
+        }
+    }
+    Ok(current)
+}
+
+/// Recursively collects all non-deleted files in a folder (or entire drive if `folder_id` is None)
+/// for ZIP download, skipping password-locked subfolders.
+pub fn collect_folder_zip_entries(
+    conn: &Connection,
+    drive_id: &str,
+    folder_id: Option<&str>,
+    prefix: &str,
+) -> Result<Vec<DriveZipEntry>> {
+    let mut out = Vec::new();
+    let mut stmt = conn.prepare(
+        "SELECT f.name, v.stored_blob_name, v.nonce_hex
+         FROM drive_files f
+         JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
+         WHERE f.drive_id = ?1 AND f.deleted_at IS NULL
+           AND ((?2 IS NULL AND f.folder_id IS NULL) OR f.folder_id = ?2)
+         ORDER BY f.name COLLATE NOCASE ASC",
+    )?;
+    let frows = stmt.query_map(params![drive_id, folder_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in frows {
+        let (name, blob, nonce) = row?;
+        let rel_path = if prefix.is_empty() {
+            name
+        } else {
+            format!("{}/{}", prefix, name)
+        };
+        out.push(DriveZipEntry {
+            rel_path,
+            stored_blob_name: blob,
+            nonce_hex: nonce,
+        });
+    }
+
+    let mut dstmt = conn.prepare(
+        "SELECT id, name FROM drive_folders
+         WHERE drive_id = ?1 AND deleted_at IS NULL AND password_hash IS NULL
+           AND ((?2 IS NULL AND parent_id IS NULL) OR parent_id = ?2)
+         ORDER BY name COLLATE NOCASE ASC",
+    )?;
+    let subdirs: Vec<(String, String)> = dstmt
+        .query_map(params![drive_id, folder_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<_>>>()?;
+
+    for (sub_id, sub_name) in subdirs {
+        let next_prefix = if prefix.is_empty() {
+            sub_name
+        } else {
+            format!("{}/{}", prefix, sub_name)
+        };
+        let mut child_entries = collect_folder_zip_entries(conn, drive_id, Some(&sub_id), &next_prefix)?;
+        out.append(&mut child_entries);
+    }
+
+    Ok(out)
+}
+
+/// Collects blob info for a list of explicitly selected file IDs in a drive (for multi-select ZIP download).
+pub fn collect_selected_zip_entries(
+    conn: &Connection,
+    drive_id: &str,
+    file_ids: &[String],
+) -> Result<Vec<DriveZipEntry>> {
+    let mut out = Vec::new();
+    for fid in file_ids {
+        if let Some(info) = get_drive_file_for_download(conn, drive_id, fid)? {
+            out.push(DriveZipEntry {
+                rel_path: info.name,
+                stored_blob_name: info.stored_blob_name,
+                nonce_hex: info.nonce_hex,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Global search across all accessible shared drive files for `user`.
+pub fn search_accessible_drive_files(
+    conn: &Connection,
+    user: &UserRecord,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<GlobalDriveHit>> {
+    let term = query.trim().to_lowercase();
+    if term.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pattern = format!("%{}%", term);
+    let mut stmt = conn.prepare(
+        "SELECT d.id, d.name, f.id, f.folder_id, f.name, v.file_size_bytes, u.full_name, f.updated_at
+         FROM drive_files f
+         JOIN shared_drives d ON d.id = f.drive_id
+         JOIN drive_file_versions v ON v.file_id = f.id AND v.version_num = f.current_version
+         JOIN users u ON u.id = v.uploaded_by
+         WHERE d.is_archived = 0
+           AND f.deleted_at IS NULL
+           AND (LOWER(f.name) LIKE ?1 OR LOWER(d.name) LIKE ?1 OR LOWER(u.full_name) LIKE ?1)
+         ORDER BY f.updated_at DESC
+         LIMIT 200",
+    )?;
+    let rows = stmt.query_map(params![pattern], |r| {
+        Ok(GlobalDriveHit {
+            drive_id: r.get(0)?,
+            drive_name: r.get(1)?,
+            file_id: r.get(2)?,
+            folder_id: r.get(3)?,
+            file_name: r.get(4)?,
+            file_size_bytes: r.get(5)?,
+            uploaded_by_name: r.get(6)?,
+            updated_at: r.get(7)?,
+        })
+    })?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        let hit = row?;
+        if resolve_user_drive_role(conn, &hit.drive_id, user)?.is_some() {
+            out.push(hit);
+            if out.len() >= limit {
+                break;
+            }
+        }
     }
     Ok(out)
 }

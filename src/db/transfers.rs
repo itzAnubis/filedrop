@@ -2,6 +2,8 @@ use super::audit::log_audit_event;
 use rusqlite::{params, Connection, Result};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TransferSummary {
@@ -22,6 +24,9 @@ pub struct TransferSummary {
     pub expires_at: String,
     pub status: String, // "ACTIVE" | "ARCHIVED" | "REVOKED"
     pub created_at: String,
+    pub parent_transfer_id: Option<String>,
+    pub thread_id: Option<String>,
+    pub thread_count: i64,
 }
 
 pub fn format_size(bytes: i64, is_rtl: bool) -> String {
@@ -95,6 +100,59 @@ pub struct TransferGateInfo {
     pub archived_at: Option<String>,
     pub revoked_at: Option<String>,
     pub deleted_at: Option<String>,
+    pub parent_transfer_id: Option<String>,
+    pub thread_id: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThreadTransferItem {
+    pub id: String,
+    pub parent_transfer_id: Option<String>,
+    pub sender_id: i64,
+    pub sender_name: String,
+    pub sender_username: String,
+    pub original_filename: String,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub note: Option<String>,
+    pub has_pin: bool,
+    pub is_quarantined: bool,
+    pub security_status: String,
+    pub status: String, // "ACTIVE" | "ARCHIVED" | "REVOKED"
+    pub created_at: String,
+}
+
+impl ThreadTransferItem {
+    pub fn display_size(&self, is_rtl: &bool) -> String {
+        format_size(self.file_size_bytes, *is_rtl)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct StorageBreakdown {
+    pub disk_total_bytes: i64,
+    pub disk_file_count: usize,
+    pub active_count: i64,
+    pub active_bytes: i64,
+    pub archived_count: i64,
+    pub archived_bytes: i64,
+    pub deleted_count: i64,
+    pub deleted_bytes: i64,
+    pub purged_count: i64,
+    pub drive_bytes: i64,
+    pub program_bytes: i64,
+    pub purgeable_count: i64,
+    pub purgeable_bytes: i64,
+}
+
+impl StorageBreakdown {
+    pub fn display_bytes(&self, bytes: &i64, is_rtl: &bool) -> String {
+        if *bytes <= 0 {
+            return if *is_rtl { "0 ك.ب".to_string() } else { "0 KB".to_string() };
+        }
+        format_size(*bytes, *is_rtl)
+    }
 }
 
 impl TransferGateInfo {
@@ -180,6 +238,8 @@ pub struct NewTransfer<'a> {
     pub note: Option<&'a str>,
     pub expires_at: &'a str,
     pub recipient_user_ids: &'a [i64],
+    pub parent_transfer_id: Option<&'a str>,
+    pub thread_id: Option<&'a str>,
 }
 
 /// Creates a transfer record, attaches explicit recipients (if any), and logs the UPLOAD event.
@@ -194,14 +254,16 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
         .flatten()
     });
 
+    let effective_thread_id = input.thread_id.unwrap_or(input.id);
+
     conn.execute(
         "INSERT INTO transfers (
             id, sender_id, sender_ip, sender_mac, original_filename, mime_type,
             file_size_bytes, stored_blob_name, sha256_hash, nonce_hex,
             is_sanitized, is_quarantined, security_status, security_flags,
             visibility_mode, target_department, pin_hash,
-            max_downloads, note, expires_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+            max_downloads, note, expires_at, parent_transfer_id, thread_id
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
         params![
             input.id,
             input.sender_id,
@@ -223,6 +285,8 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
             input.max_downloads,
             input.note,
             input.expires_at,
+            input.parent_transfer_id,
+            effective_thread_id,
         ],
     )?;
 
@@ -410,7 +474,8 @@ pub fn get_transfer_gate_info(
                 t.visibility_mode, t.target_department,
                 (t.pin_hash IS NOT NULL) AS has_pin, t.is_locked,
                 t.download_count, t.max_downloads, t.expires_at,
-                t.archived_at, t.revoked_at, t.deleted_at
+                t.archived_at, t.revoked_at, t.deleted_at,
+                t.parent_transfer_id, COALESCE(t.thread_id, t.id), t.created_at
          FROM transfers t
          JOIN users u ON u.id = t.sender_id
          WHERE t.id = ?1",
@@ -440,6 +505,9 @@ pub fn get_transfer_gate_info(
             archived_at: r.get(20)?,
             revoked_at: r.get(21)?,
             deleted_at: r.get(22)?,
+            parent_transfer_id: r.get(23)?,
+            thread_id: r.get(24)?,
+            created_at: r.get(25)?,
         })
     })?;
     match rows.next() {
@@ -546,7 +614,9 @@ pub fn list_recipient_inbox(
             t.visibility_mode, t.target_department, t.is_sanitized,
             t.is_quarantined, t.security_status, t.security_flags,
             (t.pin_hash IS NOT NULL) AS has_pin,
-            t.download_count, t.max_downloads, t.expires_at, t.created_at
+            t.download_count, t.max_downloads, t.expires_at, t.created_at,
+            t.parent_transfer_id, COALESCE(t.thread_id, t.id) AS eff_thread,
+            (SELECT COUNT(*) FROM transfers t2 WHERE COALESCE(t2.thread_id, t2.id) = COALESCE(t.thread_id, t.id) AND t2.deleted_at IS NULL) AS thread_count
          FROM transfers t
          LEFT JOIN transfer_recipients tr ON tr.transfer_id = t.id
          WHERE t.deleted_at IS NULL
@@ -580,6 +650,9 @@ pub fn list_recipient_inbox(
             expires_at: row.get(14)?,
             status: "ACTIVE".to_string(),
             created_at: row.get(15)?,
+            parent_transfer_id: row.get(16)?,
+            thread_id: row.get(17)?,
+            thread_count: row.get(18)?,
         })
     })?;
 
@@ -611,7 +684,10 @@ pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<Transf
                 WHEN archived_at IS NOT NULL THEN 'ARCHIVED'
                 ELSE 'ACTIVE'
             END AS status,
-            created_at
+            created_at,
+            parent_transfer_id,
+            COALESCE(thread_id, id) AS eff_thread,
+            (SELECT COUNT(*) FROM transfers t2 WHERE COALESCE(t2.thread_id, t2.id) = COALESCE(transfers.thread_id, transfers.id) AND t2.deleted_at IS NULL) AS thread_count
          FROM transfers
          WHERE sender_id = ?1
            AND deleted_at IS NULL
@@ -637,6 +713,9 @@ pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<Transf
             expires_at: row.get(14)?,
             status: row.get(15)?,
             created_at: row.get(16)?,
+            parent_transfer_id: row.get(17)?,
+            thread_id: row.get(18)?,
+            thread_count: row.get(19)?,
         })
     })?;
 
@@ -781,6 +860,228 @@ pub fn list_department_stats(conn: &Connection) -> Result<Vec<DepartmentStat>> {
     Ok(out)
 }
 
+/// Lists all non-deleted transfers belonging to a thread (chronological order, like an email chain)
+/// that the given user is authorized to see.
+pub fn list_thread_transfers(
+    conn: &Connection,
+    thread_id: &str,
+    user_id: i64,
+    user_department: &str,
+    is_admin: bool,
+) -> Result<Vec<ThreadTransferItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.parent_transfer_id, t.sender_id, u.full_name, u.username,
+                t.original_filename, t.mime_type, t.file_size_bytes, t.note,
+                (t.pin_hash IS NOT NULL) AS has_pin,
+                t.is_quarantined, t.security_status,
+                CASE
+                    WHEN t.revoked_at IS NOT NULL THEN 'REVOKED'
+                    WHEN t.archived_at IS NOT NULL THEN 'ARCHIVED'
+                    ELSE 'ACTIVE'
+                END AS status,
+                t.created_at,
+                t.visibility_mode, t.target_department
+         FROM transfers t
+         JOIN users u ON u.id = t.sender_id
+         WHERE COALESCE(t.thread_id, t.id) = ?1
+           AND t.deleted_at IS NULL
+         ORDER BY t.created_at ASC, t.rowid ASC",
+    )?;
+
+    let rows = stmt.query_map(params![thread_id], |r| {
+        Ok((
+            ThreadTransferItem {
+                id: r.get(0)?,
+                parent_transfer_id: r.get(1)?,
+                sender_id: r.get(2)?,
+                sender_name: r.get(3)?,
+                sender_username: r.get(4)?,
+                original_filename: r.get(5)?,
+                mime_type: r.get(6)?,
+                file_size_bytes: r.get(7)?,
+                note: r.get(8)?,
+                has_pin: r.get::<_, i64>(9)? == 1,
+                is_quarantined: r.get::<_, i64>(10)? == 1,
+                security_status: r.get(11)?,
+                status: r.get(12)?,
+                created_at: r.get(13)?,
+            },
+            r.get::<_, String>(14)?,
+            r.get::<_, Option<String>>(15)?,
+        ))
+    })?;
+
+    let mut out = Vec::new();
+    for item in rows {
+        let (entry, vis_mode, target_dept) = item?;
+        let allowed = is_admin
+            || entry.sender_id == user_id
+            || match vis_mode.as_str() {
+                "link_only" => true,
+                "department" => department_matches(target_dept.as_deref(), user_department),
+                "specific_users" => is_explicit_recipient(conn, &entry.id, user_id),
+                _ => false,
+            };
+        if allowed {
+            out.push(entry);
+        }
+    }
+    Ok(out)
+}
+
+/// Computes disk usage & breakdown across active, archived, and soft-deleted/revoked transfers.
+pub fn get_storage_breakdown(conn: &Connection, blob_dir: &Path) -> Result<StorageBreakdown> {
+    sync_archived_transfers(conn)?;
+
+    let (
+        active_count,
+        active_bytes,
+        archived_count,
+        archived_bytes,
+        deleted_count,
+        deleted_bytes,
+        purged_count,
+        purgeable_count,
+        purgeable_bytes,
+    ) = conn.query_row(
+        "SELECT
+            COALESCE(SUM(CASE WHEN deleted_at IS NULL AND revoked_at IS NULL AND archived_at IS NULL AND blob_purged_at IS NULL THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN deleted_at IS NULL AND revoked_at IS NULL AND archived_at IS NULL AND blob_purged_at IS NULL THEN file_size_bytes ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN deleted_at IS NULL AND revoked_at IS NULL AND archived_at IS NOT NULL AND blob_purged_at IS NULL THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN deleted_at IS NULL AND revoked_at IS NULL AND archived_at IS NOT NULL AND blob_purged_at IS NULL THEN file_size_bytes ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN (deleted_at IS NOT NULL OR revoked_at IS NOT NULL) AND blob_purged_at IS NULL THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN (deleted_at IS NOT NULL OR revoked_at IS NOT NULL) AND blob_purged_at IS NULL THEN file_size_bytes ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN blob_purged_at IS NOT NULL THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN blob_purged_at IS NULL AND (deleted_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN blob_purged_at IS NULL AND (deleted_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) THEN file_size_bytes ELSE 0 END), 0)
+         FROM transfers",
+        [],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+            ))
+        },
+    )?;
+
+    let drive_bytes: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(v.file_size_bytes), 0)
+             FROM drive_file_versions v
+             JOIN drive_files f ON f.id = v.file_id
+             WHERE f.deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    let program_bytes: i64 = conn
+        .query_row(
+            "SELECT COALESCE(SUM(file_size_bytes), 0) FROM programs WHERE deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    let mut disk_total_bytes: i64 = 0;
+    let mut disk_file_count: usize = 0;
+    if let Ok(entries) = fs::read_dir(blob_dir) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+            {
+                disk_file_count += 1;
+                disk_total_bytes += meta.len() as i64;
+            }
+        }
+    }
+
+    Ok(StorageBreakdown {
+        disk_total_bytes,
+        disk_file_count,
+        active_count,
+        active_bytes,
+        archived_count,
+        archived_bytes,
+        deleted_count,
+        deleted_bytes,
+        purged_count,
+        drive_bytes,
+        program_bytes,
+        purgeable_count,
+        purgeable_bytes,
+    })
+}
+
+/// Removes encrypted blob files from disk for soft-deleted/revoked (and optionally expired) transfers
+/// older than `older_than_days`, while preserving all DB records and audit logs.
+/// Returns `(purged_files_count, freed_bytes)`.
+pub fn purge_old_blobs(
+    conn: &Connection,
+    blob_dir: &Path,
+    older_than_days: i64,
+    include_expired: bool,
+) -> Result<(usize, i64)> {
+    sync_archived_transfers(conn)?;
+    let days = older_than_days.clamp(0, 3650);
+    let cutoff_modifier = format!("-{} days", days);
+
+    let sql = if include_expired {
+        "SELECT id, stored_blob_name, file_size_bytes
+         FROM transfers
+         WHERE blob_purged_at IS NULL
+           AND (
+               deleted_at IS NOT NULL
+               OR revoked_at IS NOT NULL
+               OR expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+           )
+           AND COALESCE(deleted_at, revoked_at, expires_at) <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)"
+    } else {
+        "SELECT id, stored_blob_name, file_size_bytes
+         FROM transfers
+         WHERE blob_purged_at IS NULL
+           AND (deleted_at IS NOT NULL OR revoked_at IS NOT NULL)
+           AND COALESCE(deleted_at, revoked_at) <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)"
+    };
+
+    let mut stmt = conn.prepare(sql)?;
+    let candidates: Vec<(String, String, i64)> = stmt
+        .query_map(params![cutoff_modifier], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut purged_count = 0usize;
+    let mut freed_bytes = 0i64;
+
+    for (tid, blob_name, recorded_size) in candidates {
+        let path = blob_dir.join(&blob_name);
+        let disk_size = fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(recorded_size);
+        let removed_ok = match fs::remove_file(&path) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        };
+        if removed_ok {
+            conn.execute(
+                "UPDATE transfers SET blob_purged_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
+                params![tid],
+            )?;
+            purged_count += 1;
+            freed_bytes += disk_size;
+        }
+    }
+
+    Ok((purged_count, freed_bytes))
+}
+
 /// Returns an O(1) monotonic state version for transfer tables based on the audit log tail.
 pub fn get_transfers_state_version(conn: &Connection) -> i64 {
     let _ = sync_archived_transfers(conn);
@@ -827,6 +1128,8 @@ mod tests {
                 note: None,
                 expires_at: "2099-01-01T00:00:00.000Z",
                 recipient_user_ids: &[recipient_id],
+                parent_transfer_id: None,
+                thread_id: None,
             },
         ).unwrap();
 
@@ -853,6 +1156,8 @@ mod tests {
                 note: None,
                 expires_at: "2020-01-01T00:00:00.000Z",
                 recipient_user_ids: &[recipient_id],
+                parent_transfer_id: None,
+                thread_id: None,
             },
         ).unwrap();
 
@@ -893,6 +1198,8 @@ mod tests {
                 note: None,
                 expires_at: "2099-01-01T00:00:00.000Z",
                 recipient_user_ids: &[],
+                parent_transfer_id: None,
+                thread_id: None,
             },
         ).unwrap();
 

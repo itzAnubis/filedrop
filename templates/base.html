@@ -36,6 +36,7 @@
       <a class="sidebar-link" href="/" data-nav="/" title="{% if is_rtl %}لوحة التحكم{% else %}Dashboard{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         <span>{% if is_rtl %}لوحة التحكم{% else %}Dashboard{% endif %}</span>
+        <span id="sidebar-unread-badge" class="badge badge-gold mono" style="display:none;margin-inline-start:auto;font-size:0.72rem;padding:0.08rem 0.42rem;"></span>
       </a>
 
       <a class="sidebar-link" href="/drives" data-nav="/drives" title="{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}">
@@ -82,6 +83,9 @@
           <span class="sidebar-role-pill">{{ u.role }}</span>
           <span class="sidebar-dept-text" title="{{ u.department }}">{{ u.department }}</span>
         </div>
+        <a href="/account/password" style="display:inline-block;margin-top:0.35rem;font-size:0.74rem;color:var(--military-gold);">
+          🔑 {% if is_rtl %}تغيير كلمة المرور{% else %}Change Password{% endif %}
+        </a>
       </div>
       <form method="post" action="/logout" style="margin:0;">
         <button type="submit" class="sidebar-logout-btn" title="{% if is_rtl %}تسجيل الخروج{% else %}Logout{% endif %}">
@@ -116,6 +120,14 @@
       </div>
 
       <div class="topbar-end">
+        {% match current_user %}
+        {% when Some with (_) %}
+        <form method="get" action="/search" style="margin:0;display:flex;align-items:center;">
+          <input type="search" name="q" class="filter-input" style="height:32px;width:190px;font-size:0.8rem;"
+                 placeholder="{% if is_rtl %}🔍 بحث في الخزنة...{% else %}🔍 Search vault...{% endif %}">
+        </form>
+        {% when None %}{% endmatch %}
+
         <span class="pill mono">IP: {{ client_ip }}</span>
 
         {% match current_user %}
@@ -182,6 +194,208 @@
     if (sidebar) sidebar.classList.remove('mobile-open');
     if (backdrop) backdrop.classList.remove('open');
   }
+
+  // Instant client-side file size validation + Real-time XHR upload progress bar
+  (function() {
+    var VIDEO_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'wmv', 'flv', 'm4v', 'mpeg', 'mpg', '3gp', 'ts', 'mts', 'm2ts', 'ogv'];
+
+    function isVideoFile(file) {
+      if (file.type && file.type.toLowerCase().indexOf('video/') === 0) return true;
+      var parts = (file.name || '').toLowerCase().split('.');
+      if (parts.length < 2) return false;
+      return VIDEO_EXTS.indexOf(parts[parts.length - 1]) !== -1;
+    }
+
+    function formatBytes(b) {
+      if (b >= 1024 * 1024 * 1024) return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+      if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + ' MB';
+      return Math.max(0.1, b / 1024).toFixed(1) + ' KB';
+    }
+
+    function showSizeError(form, msg) {
+      var errEl = form.querySelector('.upload-size-error');
+      if (!errEl) {
+        errEl = document.createElement('div');
+        errEl.className = 'alert alert-error upload-size-error';
+        errEl.style.marginTop = '0.65rem';
+        errEl.style.marginBottom = '0';
+        form.appendChild(errEl);
+      }
+      errEl.textContent = msg;
+      errEl.style.display = 'block';
+    }
+
+    function clearSizeError(form) {
+      var errEl = form.querySelector('.upload-size-error');
+      if (errEl) errEl.style.display = 'none';
+    }
+
+    function validateFileInput(fileInput) {
+      var form = fileInput && fileInput.closest ? fileInput.closest('form[data-max-upload-mb]') : null;
+      if (!form) return true;
+      var maxMb = parseInt(form.getAttribute('data-max-upload-mb') || '0', 10);
+      if (!maxMb || maxMb <= 0 || !fileInput.files || fileInput.files.length === 0) {
+        clearSizeError(form);
+        return true;
+      }
+
+      var maxBytes = maxMb * 1024 * 1024;
+      var oversized = [];
+      for (var i = 0; i < fileInput.files.length; i++) {
+        var f = fileInput.files[i];
+        if (!isVideoFile(f) && f.size > maxBytes) {
+          oversized.push(f.name + ' (' + formatBytes(f.size) + ')');
+        }
+      }
+
+      if (oversized.length > 0) {
+        var isRtl = document.documentElement.dir === 'rtl';
+        var msg = isRtl
+          ? 'تم رفض الملف: ' + oversized.join('، ') + ' — الحد الأقصى للملفات غير الفيديو هو ' + maxMb + ' م.ب (الفيديوهات بدون حد للحجم).'
+          : 'File rejected: ' + oversized.join(', ') + ' — max allowed size for non-video files is ' + maxMb + ' MB (videos have no size limit).';
+        showSizeError(form, msg);
+        fileInput.value = '';
+        return false;
+      }
+
+      clearSizeError(form);
+      return true;
+    }
+
+    document.addEventListener('change', function(e) {
+      var target = e.target;
+      if (target && target.matches && target.matches('form[data-max-upload-mb] input[type="file"]')) {
+        validateFileInput(target);
+      }
+    });
+
+    document.addEventListener('submit', function(e) {
+      var form = e.target;
+      if (!form || !form.matches || !form.matches('form[data-upload-progress="true"]')) return;
+      var fileInputs = Array.from(form.querySelectorAll('input[type="file"]'));
+      var hasFiles = fileInputs.some(function(inp) { return inp.files && inp.files.length > 0; });
+      if (!hasFiles) return;
+      for (var fi = 0; fi < fileInputs.length; fi++) {
+        if (!validateFileInput(fileInputs[fi])) {
+          e.preventDefault();
+          return;
+        }
+      }
+
+      e.preventDefault();
+      var isRtl = document.documentElement.dir === 'rtl';
+      var submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+
+      var wrap = form.querySelector('.upload-progress-wrap');
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.className = 'upload-progress-wrap';
+        wrap.innerHTML =
+          '<div class="upload-progress-meta">' +
+            '<span class="upload-progress-status"></span>' +
+            '<span class="upload-progress-pct mono">0%</span>' +
+          '</div>' +
+          '<div class="upload-progress-track"><div class="upload-progress-fill"></div></div>';
+        form.appendChild(wrap);
+      }
+      wrap.style.display = 'block';
+      var statusEl = wrap.querySelector('.upload-progress-status');
+      var pctEl = wrap.querySelector('.upload-progress-pct');
+      var fillEl = wrap.querySelector('.upload-progress-fill');
+
+      statusEl.textContent = isRtl ? 'جارٍ رفع الملف...' : 'Uploading...';
+      pctEl.textContent = '0%';
+      fillEl.style.width = '0%';
+
+      var xhr = new XMLHttpRequest();
+      xhr.open(form.method || 'POST', form.action || window.location.href, true);
+
+      xhr.upload.onprogress = function(ev) {
+        if (!ev.lengthComputable) return;
+        var pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+        fillEl.style.width = pct + '%';
+        pctEl.textContent = pct + '%';
+        if (pct >= 100) {
+          statusEl.textContent = isRtl
+            ? 'تم الرفع — جارٍ التشفير والحفظ على الخادم...'
+            : 'Uploaded — encrypting & saving on server...';
+        } else {
+          statusEl.textContent = (isRtl ? 'جارٍ الرفع: ' : 'Uploading: ') +
+            formatBytes(ev.loaded) + ' / ' + formatBytes(ev.total);
+        }
+      };
+
+      xhr.onload = function() {
+        if (xhr.responseURL && xhr.responseURL !== window.location.href) {
+          window.location.href = xhr.responseURL;
+        } else {
+          window.location.reload();
+        }
+      };
+
+      xhr.onerror = function() {
+        statusEl.textContent = isRtl ? 'فشل الاتصال أثناء الرفع.' : 'Network error during upload.';
+        if (submitBtn) submitBtn.disabled = false;
+      };
+
+      var fd = new FormData();
+      Array.from(form.elements).forEach(function(el) {
+        if (!el.name || el.disabled) return;
+        if (el.type === 'file') {
+          if (el.files) {
+            for (var k = 0; k < el.files.length; k++) {
+              var f = el.files[k];
+              var fname = (f.webkitRelativePath && f.webkitRelativePath.length > 0) ? f.webkitRelativePath : f.name;
+              fd.append(el.name, f, fname);
+            }
+          }
+        } else if (el.type === 'checkbox' || el.type === 'radio') {
+          if (el.checked) fd.append(el.name, el.value);
+        } else if (el.tagName !== 'BUTTON') {
+          fd.append(el.name, el.value);
+        }
+      });
+      xhr.send(fd);
+    });
+  })();
+
+  // Live Unread Inbox Badge + Optional Desktop Notification
+  (function() {
+    var badge = document.getElementById('sidebar-unread-badge');
+    if (!badge) return;
+    var lastSeenId = sessionStorage.getItem('filedrop_last_notified_id') || '';
+
+    function pollUnread() {
+      if (document.visibilityState !== 'visible') return;
+      fetch('/api/unread-count', { credentials: 'same-origin' })
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+          if (!data) return;
+          var n = data.unread || 0;
+          if (n > 0) {
+            badge.textContent = n;
+            badge.style.display = 'inline-block';
+          } else {
+            badge.style.display = 'none';
+          }
+          if (data.latest_id && data.latest_id !== lastSeenId) {
+            if (lastSeenId && window.Notification && Notification.permission === 'granted') {
+              var isRtl = document.documentElement.dir === 'rtl';
+              new Notification('FileDrop', {
+                body: (isRtl ? 'ملف جديد وارد: ' : 'New incoming file: ') + (data.latest_filename || '')
+              });
+            }
+            lastSeenId = data.latest_id;
+            sessionStorage.setItem('filedrop_last_notified_id', lastSeenId);
+          }
+        })
+        .catch(function() {});
+    }
+
+    pollUnread();
+    setInterval(pollUnread, 15000);
+  })();
 </script>
 {% endblock %}
 </body>

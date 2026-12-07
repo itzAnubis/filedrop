@@ -66,8 +66,22 @@ pub fn create_user_with_mac(
     Ok(conn.last_insert_rowid())
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DepartmentInfo {
+    pub name: String,
+    pub user_count: usize,
+}
+
 pub fn count_users(conn: &Connection) -> Result<i64> {
-    conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+    conn.query_row("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL", [], |r| r.get(0))
+}
+
+pub fn count_active_admins(conn: &Connection) -> Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1 AND deleted_at IS NULL",
+        [],
+        |r| r.get(0),
+    )
 }
 
 fn map_user_row(row: &rusqlite::Row) -> Result<UserRecord> {
@@ -89,7 +103,7 @@ fn map_user_row(row: &rusqlite::Row) -> Result<UserRecord> {
 pub fn get_user_by_username(conn: &Connection, username: &str) -> Result<Option<UserRecord>> {
     let mut stmt = conn.prepare(
         "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
-         FROM users WHERE username = ?1",
+         FROM users WHERE username = ?1 AND deleted_at IS NULL",
     )?;
     let mut rows = stmt.query_map(params![username], map_user_row)?;
     match rows.next() {
@@ -113,7 +127,7 @@ pub fn get_user_by_id(conn: &Connection, user_id: i64) -> Result<Option<UserReco
 pub fn list_users(conn: &Connection) -> Result<Vec<UserRecord>> {
     let mut stmt = conn.prepare(
         "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
-         FROM users ORDER BY id ASC",
+         FROM users WHERE deleted_at IS NULL ORDER BY id ASC",
     )?;
     let rows = stmt.query_map([], map_user_row)?;
     rows.collect()
@@ -122,7 +136,7 @@ pub fn list_users(conn: &Connection) -> Result<Vec<UserRecord>> {
 pub fn list_active_users(conn: &Connection) -> Result<Vec<UserRecord>> {
     let mut stmt = conn.prepare(
         "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
-         FROM users WHERE is_active = 1 ORDER BY full_name ASC",
+         FROM users WHERE is_active = 1 AND deleted_at IS NULL ORDER BY full_name ASC",
     )?;
     let rows = stmt.query_map([], map_user_row)?;
     rows.collect()
@@ -130,10 +144,127 @@ pub fn list_active_users(conn: &Connection) -> Result<Vec<UserRecord>> {
 
 pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Result<bool> {
     let changed = conn.execute(
-        "UPDATE users SET is_active = ?1 WHERE id = ?2",
+        "UPDATE users SET is_active = ?1 WHERE id = ?2 AND deleted_at IS NULL",
         params![if is_active { 1 } else { 0 }, user_id],
     )?;
     Ok(changed > 0)
+}
+
+pub fn update_user_password(conn: &Connection, user_id: i64, new_password_hash: &str) -> Result<bool> {
+    let changed = conn.execute(
+        "UPDATE users SET password_hash = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![new_password_hash, user_id],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Soft-deletes a user (preserving foreign keys and audit logs) and frees up their username.
+pub fn soft_delete_user(
+    conn: &Connection,
+    target_id: i64,
+    actor_id: i64,
+    actor_ip: &str,
+) -> Result<bool> {
+    let Some(target) = get_user_by_id(conn, target_id)? else {
+        return Ok(false);
+    };
+    let archived_username = format!("{}__deleted_{}", target.username, target.id);
+    let changed = conn.execute(
+        "UPDATE users
+         SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             is_active = 0,
+             username = ?1
+         WHERE id = ?2 AND deleted_at IS NULL",
+        params![archived_username, target_id],
+    )?;
+    if changed > 0 {
+        let _ = crate::db::log_audit_event(
+            conn,
+            &format!("USER:{}", target_id),
+            Some(actor_id),
+            actor_ip,
+            "SOFT_DELETED",
+            &format!("Soft-deleted user '{}' ({})", target.username, target.full_name),
+        );
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Deletes a department and either soft-deletes all its members (`delete_all_members = true`)
+/// or strips the department from multi-department users and soft-deletes sole-department members.
+/// Never deletes `actor_id` or the last remaining active admin.
+/// Returns `(deleted_users_count, updated_users_count)`.
+pub fn delete_department_and_users(
+    conn: &Connection,
+    dept_name: &str,
+    delete_all_members: bool,
+    actor_id: i64,
+    actor_ip: &str,
+) -> Result<(usize, usize)> {
+    let target_lower = dept_name.trim().to_lowercase();
+    if target_lower.is_empty() {
+        return Ok((0, 0));
+    }
+
+    let users = list_users(conn)?;
+    let mut deleted_count = 0usize;
+    let mut updated_count = 0usize;
+
+    for u in users {
+        let depts = parse_departments(&u.department);
+        if !depts.iter().any(|d| d.to_lowercase() == target_lower) {
+            continue;
+        }
+
+        let remaining: Vec<String> = depts
+            .into_iter()
+            .filter(|d| d.to_lowercase() != target_lower)
+            .collect();
+
+        let is_protected = u.id == actor_id
+            || (u.role == "admin" && u.is_active && count_active_admins(conn).unwrap_or(0) <= 1);
+
+        if delete_all_members && !is_protected {
+            if soft_delete_user(conn, u.id, actor_id, actor_ip)? {
+                deleted_count += 1;
+            }
+        } else if !remaining.is_empty() {
+            let new_dept = remaining.join(", ");
+            conn.execute(
+                "UPDATE users SET department = ?1 WHERE id = ?2",
+                params![new_dept, u.id],
+            )?;
+            updated_count += 1;
+        } else if !is_protected {
+            if soft_delete_user(conn, u.id, actor_id, actor_ip)? {
+                deleted_count += 1;
+            }
+        }
+    }
+
+    // Remove department access grants from shared drives
+    let _ = conn.execute(
+        "DELETE FROM shared_drive_access WHERE subject_type = 'department' AND LOWER(subject_id) = ?1",
+        params![target_lower],
+    );
+
+    let _ = crate::db::log_audit_event(
+        conn,
+        &format!("DEPT:{}", dept_name.trim()),
+        Some(actor_id),
+        actor_ip,
+        "SOFT_DELETED",
+        &format!(
+            "Deleted department '{}' (deleted {} user(s), updated {} user(s))",
+            dept_name.trim(),
+            deleted_count,
+            updated_count
+        ),
+    );
+
+    Ok((deleted_count, updated_count))
 }
 
 pub fn parse_departments(raw: &str) -> Vec<String> {
@@ -239,17 +370,29 @@ pub fn record_user_network_info(
 }
 
 pub fn list_departments(conn: &Connection) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT department FROM users WHERE TRIM(department) != ''")?;
+    Ok(list_departments_with_counts(conn)?
+        .into_iter()
+        .map(|d| d.name)
+        .collect())
+}
+
+pub fn list_departments_with_counts(conn: &Connection) -> Result<Vec<DepartmentInfo>> {
+    let mut stmt = conn.prepare(
+        "SELECT department FROM users WHERE deleted_at IS NULL AND TRIM(department) != ''",
+    )?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    let mut depts = Vec::new();
+    let mut map: std::collections::BTreeMap<String, DepartmentInfo> =
+        std::collections::BTreeMap::new();
     for row in rows {
         for d in parse_departments(&row?) {
-            let d_lower = d.to_lowercase();
-            if !depts.iter().any(|existing: &String| existing.to_lowercase() == d_lower) {
-                depts.push(d);
-            }
+            let key = d.to_lowercase();
+            map.entry(key)
+                .and_modify(|info| info.user_count += 1)
+                .or_insert(DepartmentInfo {
+                    name: d,
+                    user_count: 1,
+                });
         }
     }
-    depts.sort_by_key(|d| d.to_lowercase());
-    Ok(depts)
+    Ok(map.into_values().collect())
 }

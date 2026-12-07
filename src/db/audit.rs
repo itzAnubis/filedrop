@@ -153,17 +153,123 @@ pub fn verify_audit_chain(conn: &Connection) -> Result<std::result::Result<usize
     Ok(Ok(count))
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct AuditFilter {
+    pub action: Option<String>,
+    pub q: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
 /// Lists recent audit log entries (newest first) with optional username join.
+#[cfg(test)]
 pub fn list_audit_logs(conn: &Connection, limit: i64) -> Result<Vec<AuditLogEntry>> {
-    let mut stmt = conn.prepare(
+    let (logs, _) = query_audit_logs(conn, &AuditFilter::default(), limit.max(1), 0)?;
+    Ok(logs)
+}
+
+/// Queries audit logs with action, text search (user/IP/MAC/transfer/details), date range, and pagination.
+/// Returns `(page_rows, total_matching_count)`.
+pub fn query_audit_logs(
+    conn: &Connection,
+    filter: &AuditFilter,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<AuditLogEntry>, usize)> {
+    let mut clauses: Vec<String> = Vec::new();
+    let mut param_vals: Vec<String> = Vec::new();
+
+    if let Some(ref action) = filter.action {
+        let a = action.trim();
+        if !a.is_empty() {
+            param_vals.push(a.to_string());
+            clauses.push(format!("a.action = ?{}", param_vals.len()));
+        }
+    }
+
+    if let Some(ref q) = filter.q {
+        let term = q.trim();
+        if !term.is_empty() {
+            param_vals.push(format!("%{}%", term.to_lowercase()));
+            let idx = param_vals.len();
+            clauses.push(format!(
+                "(LOWER(COALESCE(u.username, 'system')) LIKE ?{i} \
+                  OR LOWER(COALESCE(u.full_name, '')) LIKE ?{i} \
+                  OR LOWER(a.actor_ip) LIKE ?{i} \
+                  OR LOWER(COALESCE(a.actor_mac, u.mac_address, '')) LIKE ?{i} \
+                  OR LOWER(a.transfer_id) LIKE ?{i} \
+                  OR LOWER(a.details) LIKE ?{i} \
+                  OR LOWER(a.action) LIKE ?{i})",
+                i = idx
+            ));
+        }
+    }
+
+    if let Some(ref from) = filter.from {
+        let f = from.trim();
+        if !f.is_empty() {
+            let from_iso = if f.len() == 10 {
+                format!("{}T00:00:00.000Z", f)
+            } else {
+                f.to_string()
+            };
+            param_vals.push(from_iso);
+            clauses.push(format!("a.created_at >= ?{}", param_vals.len()));
+        }
+    }
+
+    if let Some(ref to) = filter.to {
+        let t = to.trim();
+        if !t.is_empty() {
+            let to_iso = if t.len() == 10 {
+                format!("{}T23:59:59.999Z", t)
+            } else {
+                t.to_string()
+            };
+            param_vals.push(to_iso);
+            clauses.push(format!("a.created_at <= ?{}", param_vals.len()));
+        }
+    }
+
+    let where_sql = if clauses.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", clauses.join(" AND "))
+    };
+
+    let count_sql = format!(
+        "SELECT COUNT(*)
+         FROM transfer_audit_logs a
+         LEFT JOIN users u ON u.id = a.actor_user_id
+         {}",
+        where_sql
+    );
+    let count_params: Vec<&dyn rusqlite::ToSql> =
+        param_vals.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let total_count: i64 = conn.query_row(&count_sql, count_params.as_slice(), |r| r.get(0))?;
+
+    let limit_idx = param_vals.len() + 1;
+    let offset_idx = param_vals.len() + 2;
+    let data_sql = format!(
         "SELECT a.id, a.transfer_id, a.actor_user_id, u.username, a.actor_ip,
                 COALESCE(a.actor_mac, u.mac_address), a.action, a.details, a.prev_hash, a.row_hash, a.created_at
          FROM transfer_audit_logs a
          LEFT JOIN users u ON u.id = a.actor_user_id
+         {}
          ORDER BY a.id DESC
-         LIMIT ?1",
-    )?;
-    let rows = stmt.query_map(params![limit], |r| {
+         LIMIT ?{} OFFSET ?{}",
+        where_sql, limit_idx, offset_idx
+    );
+
+    let mut data_params: Vec<&dyn rusqlite::ToSql> =
+        param_vals.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let lim = limit.max(1);
+    let off = offset.max(0);
+    data_params.push(&lim);
+    data_params.push(&off);
+
+    let mut stmt = conn.prepare(&data_sql)?;
+    let rows = stmt.query_map(data_params.as_slice(), |r| {
         Ok(AuditLogEntry {
             id: r.get(0)?,
             transfer_id: r.get(1)?,
@@ -178,7 +284,9 @@ pub fn list_audit_logs(conn: &Connection, limit: i64) -> Result<Vec<AuditLogEntr
             created_at: r.get(10)?,
         })
     })?;
-    rows.collect()
+
+    let entries: Vec<AuditLogEntry> = rows.collect::<Result<Vec<_>>>()?;
+    Ok((entries, total_count.max(0) as usize))
 }
 
 #[cfg(test)]

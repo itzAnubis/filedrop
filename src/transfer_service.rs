@@ -43,6 +43,14 @@ pub enum DownloadError {
     DecryptFailed(String),
 }
 
+pub struct ReplyThreadTarget<'a> {
+    pub parent_transfer_id: &'a str,
+    pub thread_id: &'a str,
+    pub visibility_mode: &'a str,
+    pub target_department: Option<&'a str>,
+    pub recipient_ids: &'a [i64],
+}
+
 /// Parses multipart upload (single or multiple `"file"`/`"files"` fields), inspects magic bytes & security,
 /// encrypts each file with AES-256-GCM, and saves to DB.
 pub async fn process_multipart_upload(
@@ -59,12 +67,48 @@ pub async fn process_multipart_upload_many(
     state: &AppState,
     sender_id: i64,
     sender_ip: &str,
+    multipart: Multipart,
+) -> Result<Vec<CreatedTransfer>, UploadError> {
+    process_multipart_upload_inner(state, sender_id, sender_ip, multipart, None).await
+}
+
+pub async fn process_multipart_upload_reply(
+    state: &AppState,
+    sender_id: i64,
+    sender_ip: &str,
+    multipart: Multipart,
+    reply_target: ReplyThreadTarget<'_>,
+) -> Result<Vec<CreatedTransfer>, UploadError> {
+    process_multipart_upload_inner(state, sender_id, sender_ip, multipart, Some(reply_target)).await
+}
+
+async fn process_multipart_upload_inner(
+    state: &AppState,
+    sender_id: i64,
+    sender_ip: &str,
     mut multipart: Multipart,
+    reply_target: Option<ReplyThreadTarget<'_>>,
 ) -> Result<Vec<CreatedTransfer>, UploadError> {
     let mut files_to_upload: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut visibility_mode = "specific_users".to_string();
-    let mut target_departments: Vec<String> = Vec::new();
-    let mut recipient_ids: Vec<i64> = Vec::new();
+    let mut visibility_mode = reply_target
+        .as_ref()
+        .map(|rt| rt.visibility_mode.to_string())
+        .unwrap_or_else(|| "specific_users".to_string());
+    let mut target_departments: Vec<String> = reply_target
+        .as_ref()
+        .and_then(|rt| rt.target_department)
+        .map(|raw| {
+            raw.split([',', '\u{060C}'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut recipient_ids: Vec<i64> = reply_target
+        .as_ref()
+        .map(|rt| rt.recipient_ids.to_vec())
+        .unwrap_or_default();
     let mut pin: Option<String> = None;
     let mut note: Option<String> = None;
     let mut max_downloads: Option<i64> = None;
@@ -231,6 +275,8 @@ pub async fn process_multipart_upload_many(
                 note: note.as_deref(),
                 expires_at: &expires_at,
                 recipient_user_ids: &recipient_ids,
+                parent_transfer_id: reply_target.as_ref().map(|rt| rt.parent_transfer_id),
+                thread_id: reply_target.as_ref().map(|rt| rt.thread_id),
             },
         );
 

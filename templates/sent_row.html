@@ -1,6 +1,13 @@
 <tr id="sent-row-{{ item.id }}">
   <td>
-    <strong>{{ item.original_filename }}</strong><br>
+    <strong>{{ item.original_filename }}</strong>
+    {% if item.parent_transfer_id.is_some() %}
+    <span class="badge">↩ {% if is_rtl %}رد{% else %}Reply{% endif %}</span>
+    {% endif %}
+    {% if item.thread_count > 1 %}
+    <span class="badge badge-gold mono">💬 {{ item.thread_count }}</span>
+    {% endif %}
+    <br>
     <span class="short-link-box">/d/{{ item.id }}</span>
     <span class="muted mono">
       {% if is_rtl %}
