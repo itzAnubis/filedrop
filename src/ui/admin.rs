@@ -256,7 +256,7 @@ pub async fn admin_backup_db(
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(
             header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{}\"", filename),
+            crate::util::content_disposition(&filename),
         )
         .body(axum::body::Body::from(bytes))
         .unwrap()
@@ -379,7 +379,7 @@ pub async fn admin_audit_export_csv(
         .header(header::CONTENT_TYPE, "text/csv; charset=utf-8")
         .header(
             header::CONTENT_DISPOSITION,
-            "attachment; filename=\"filedrop_audit_logs.csv\"",
+            crate::util::content_disposition("filedrop_audit_logs.csv"),
         )
         .body(axum::body::Body::from(csv))
         .unwrap()

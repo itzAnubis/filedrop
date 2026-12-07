@@ -81,7 +81,7 @@
     {% when None %}
     {% endmatch %}
     <p><strong>{% if is_rtl %}إجمالي التنزيلات:{% else %}Total Downloads:{% endif %}</strong> <span class="mono">{{ info.download_count }}{% match info.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}</span></p>
-    <p><strong>{% if is_rtl %}ينتهي في:{% else %}Expires at:{% endif %}</strong> <span class="mono">{{ info.expires_at }}</span></p>
+    <p><strong>{% if is_rtl %}ينتهي في:{% else %}Expires at:{% endif %}</strong> <span class="mono" data-time="{{ info.expires_at }}">{{ info.expires_at }}</span></p>
   </div>
 
   {% if unavailable_reason.is_some() %}

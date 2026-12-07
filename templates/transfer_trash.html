@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}{% if is_rtl %}سلة المحذوفات - FileDrop{% else %}Recycle Bin - FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}سلة محذوفات الملفات{% else %}Transfer Recycle Bin{% endif %}{% endblock %}
+
+{% block content %}
+{% match flash_ok %}
+{% when Some with (msg) %}
+<div class="alert alert-ok">{{ msg }}</div>
+{% when None %}
+{% endmatch %}
+
+{% match flash_err %}
+{% when Some with (err) %}
+<div class="alert alert-error">{{ err }}</div>
+{% when None %}
+{% endmatch %}
+
+<section class="card card-accent-gold">
+  <div class="card-header-flex">
+    <div class="card-header-title">
+      <span class="icon-badge-gold" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+      </span>
+      <span>{% if is_rtl %}الملفات المحذوفة (يمكن استعادتها){% else %}Deleted Transfers (restorable){% endif %}</span>
+    </div>
+    <span class="badge mono">{{ items.len() }}</span>
+  </div>
+
+  {% if items.is_empty() %}
+  <div class="empty-state-row">
+    <p class="muted" style="margin:0;">{% if is_rtl %}سلة المحذوفات فارغة.{% else %}The recycle bin is empty.{% endif %}</p>
+  </div>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+          <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
+          <th>{% if is_rtl %}تاريخ الحذف{% else %}Deleted{% endif %}</th>
+          <th>{% if is_rtl %}ينتهي{% else %}Expires{% endif %}</th>
+          <th>{% if is_rtl %}التنزيلات{% else %}Downloads{% endif %}</th>
+          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td>
+            <strong>{{ item.original_filename }}</strong>
+            <br><span class="muted mono">{{ item.mime_type }}</span>
+            <br><span class="short-link-box">/d/{{ item.id }}</span>
+          </td>
+          <td class="mono">{{ item.display_size(is_rtl) }}</td>
+          <td class="mono"><span data-time="{{ item.deleted_at }}">{{ item.deleted_at }}</span></td>
+          <td class="mono"><span data-time="{{ item.expires_at }}">{{ item.expires_at }}</span></td>
+          <td class="mono">{{ item.download_count }}{% match item.max_downloads %}{% when Some with (m) %} / {{ m }}{% when None %}{% endmatch %}</td>
+          <td>
+            <form method="post" action="/d/{{ item.id }}/undelete" style="margin:0;">
+              <button type="submit" class="btn btn-success btn-sm">{% if is_rtl %}استعادة{% else %}Restore{% endif %}</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

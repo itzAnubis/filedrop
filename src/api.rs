@@ -142,7 +142,7 @@ pub async fn download_transfer(
     let actor_ip = extract_client_ip(&headers, addr);
     let provided_pin = body.and_then(|b| b.0.pin);
 
-    match execute_download(&state, &transfer_id, actor_id, &actor_ip, provided_pin) {
+    match execute_download(&state, &transfer_id, actor_id, &actor_ip, provided_pin).await {
         Ok(resp) => resp,
         Err(DownloadError::UnauthorizedUser) => json_error(StatusCode::UNAUTHORIZED, "Active user not found"),
         Err(DownloadError::NotFound) => json_error(StatusCode::NOT_FOUND, "Transfer not found"),

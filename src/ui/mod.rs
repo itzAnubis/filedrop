@@ -26,8 +26,9 @@ pub use programs::{
     programs_mkdir_handler, programs_page, programs_upload_handler,
 };
 pub use transfers::{
-    dashboard_page, drop_gate_page, ui_archive_transfer, ui_download_transfer, ui_reply_transfer,
-    ui_restore_transfer, ui_revoke_transfer, ui_soft_delete_transfer, ui_upload_transfer,
+    dashboard_page, drop_gate_page, transfer_trash_page, ui_archive_transfer, ui_download_transfer,
+    ui_reply_transfer, ui_restore_transfer, ui_revoke_transfer, ui_soft_delete_transfer,
+    ui_undelete_transfer, ui_upload_transfer,
 };
 
 use crate::{
@@ -48,6 +49,8 @@ use std::net::SocketAddr;
 pub struct DashboardQuery {
     pub ok: Option<String>,
     pub err: Option<String>,
+    pub ipage: Option<i64>,
+    pub spage: Option<i64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -227,6 +230,7 @@ pub fn translate_flash(code: Option<String>, is_rtl: bool) -> Option<String> {
         "file_checked_in" => if is_rtl { "تم إنهاء التعديل وإتاحة الملف للجميع." } else { "File checked in (unlocked)." },
         "version_restored" => if is_rtl { "تمت استعادة الإصدار بنجاح." } else { "File version restored successfully." },
         "trash_restored" => if is_rtl { "تمت الاستعادة من سلة المحذوفات بنجاح." } else { "Restored from Recycle Bin successfully." },
+        "trash_restore_failed" => if is_rtl { "تعذر استعادة الملف من سلة المحذوفات." } else { "Could not restore the transfer from the recycle bin." },
         "quota_exceeded" => if is_rtl { "تم تجاوز حصة التخزين المسموحة لهذا المجلد المشترك." } else { "Shared drive storage quota exceeded." },
         _ => return Some(raw),
     };

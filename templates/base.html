@@ -44,6 +44,11 @@
         <span>{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}</span>
       </a>
 
+      <a class="sidebar-link" href="/trash" data-nav="/trash" title="{% if is_rtl %}سلة المحذوفات{% else %}Recycle Bin{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        <span>{% if is_rtl %}سلة المحذوفات{% else %}Recycle Bin{% endif %}</span>
+      </a>
+
       <a class="sidebar-link" href="/programs" data-nav="/programs" title="{% if is_rtl %}البرامج{% else %}Programs{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span>{% if is_rtl %}مكتبة البرامج{% else %}Programs{% endif %}</span>
@@ -129,6 +134,10 @@
         {% when None %}{% endmatch %}
 
         <span class="pill mono">IP: {{ client_ip }}</span>
+
+        <button type="button" class="pill" id="enable-notifications" style="display:none;cursor:pointer;" onclick="enableNotifications()">
+          🔔 <span>{% if is_rtl %}تفعيل التنبيهات{% else %}Enable alerts{% endif %}</span>
+        </button>
 
         {% match current_user %}
         {% when Some with (u) %}
@@ -395,6 +404,98 @@
 
     pollUnread();
     setInterval(pollUnread, 15000);
+  })();
+
+  // Desktop notification permission prompt
+  function enableNotifications() {
+    if (!window.Notification) return;
+    Notification.requestPermission().then(function(permission) {
+      var btn = document.getElementById('enable-notifications');
+      if (btn) btn.style.display = permission === 'default' ? '' : 'none';
+    });
+  }
+  (function() {
+    var btn = document.getElementById('enable-notifications');
+    if (btn && window.Notification && Notification.permission === 'default') {
+      btn.style.display = '';
+    }
+  })();
+
+  // Drag & drop + selected-file chips for any [data-dropzone]
+  (function() {
+    function formatBytes(b) {
+      if (b >= 1024 * 1024 * 1024) return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+      if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + ' MB';
+      return Math.max(0.1, b / 1024).toFixed(1) + ' KB';
+    }
+    document.querySelectorAll('[data-dropzone]').forEach(function(dz) {
+      var input = dz.querySelector('input[type="file"]');
+      var chips = dz.querySelector('[data-file-chips]');
+      if (!input || !chips) return;
+
+      function renderChips() {
+        chips.innerHTML = '';
+        Array.prototype.forEach.call(input.files || [], function(file, index) {
+          var chip = document.createElement('span');
+          chip.className = 'file-chip';
+          chip.textContent = file.name + ' · ' + formatBytes(file.size);
+          var remove = document.createElement('button');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', 'Remove');
+          remove.textContent = '×';
+          remove.addEventListener('click', function(ev) {
+            ev.preventDefault();
+            var dt = new DataTransfer();
+            Array.prototype.forEach.call(input.files, function(f, i) {
+              if (i !== index) dt.items.add(f);
+            });
+            input.files = dt.files;
+            renderChips();
+          });
+          chip.appendChild(remove);
+          chips.appendChild(chip);
+        });
+      }
+
+      input.addEventListener('change', renderChips);
+      ['dragenter', 'dragover'].forEach(function(name) {
+        dz.addEventListener(name, function(ev) {
+          ev.preventDefault();
+          dz.classList.add('dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(function(name) {
+        dz.addEventListener(name, function(ev) {
+          ev.preventDefault();
+          dz.classList.remove('dragover');
+        });
+      });
+      dz.addEventListener('drop', function(ev) {
+        if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
+        input.files = ev.dataTransfer.files;
+        renderChips();
+      });
+    });
+  })();
+
+  // Human-readable local timestamps for [data-time]
+  (function() {
+    function formatTimes() {
+      document.querySelectorAll('[data-time]').forEach(function(el) {
+        if (el.dataset.formatted === '1') return;
+        var date = new Date(el.getAttribute('data-time'));
+        if (isNaN(date.getTime())) return;
+        var isRtl = document.documentElement.dir === 'rtl';
+        el.title = el.textContent;
+        el.textContent = date.toLocaleString(isRtl ? 'ar' : 'en-GB', {
+          dateStyle: 'medium',
+          timeStyle: 'short'
+        });
+        el.dataset.formatted = '1';
+      });
+    }
+    formatTimes();
+    document.addEventListener('htmx:afterSwap', formatTimes);
   })();
 </script>
 {% endblock %}

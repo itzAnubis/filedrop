@@ -32,12 +32,13 @@ pub use drives::{
 pub use transfers::{
     archive_transfer, create_transfer, department_matches, get_command_stats,
     get_storage_breakdown, get_transfer_gate_info, get_transfers_state_version,
-    is_explicit_recipient, list_department_stats, list_recipient_inbox, list_sender_vault,
-    list_thread_transfers, list_top_senders, list_transfer_recipients, purge_old_blobs,
-    record_recipient_download, record_recipient_view, restore_transfer, revoke_transfer,
-    soft_delete_transfer, sync_archived_transfers, CommandStats, DepartmentStat, NewTransfer,
-    RecipientActivity, StorageBreakdown, ThreadTransferItem, TopSenderStat, TransferGateInfo,
-    TransferSummary,
+    is_explicit_recipient, list_deleted_transfers, list_department_stats, list_recipient_inbox,
+    list_recipient_inbox_page, list_sender_vault, list_sender_vault_page, list_thread_transfers,
+    list_top_senders, list_transfer_recipients,
+    purge_old_blobs, record_recipient_download, record_recipient_view, restore_deleted_transfer,
+    restore_transfer, revoke_transfer, soft_delete_transfer, sync_archived_transfers,
+    CommandStats, DepartmentStat, NewTransfer, RecipientActivity, StorageBreakdown,
+    ThreadTransferItem, TopSenderStat, TransferGateInfo, TransferSummary, TrashTransferItem,
 };
 pub use users::{
     count_active_admins, count_users, create_user, create_user_with_mac,
@@ -82,6 +83,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             last_ip         TEXT,
             mac_address     TEXT,
             password_hash   TEXT NOT NULL,
+            session_epoch   INTEGER NOT NULL DEFAULT 0,
             is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
             created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
         ) STRICT;
@@ -179,6 +181,8 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_transfers_sender ON transfers(sender_id, deleted_at);
         CREATE INDEX IF NOT EXISTS idx_transfers_dept ON transfers(target_department, expires_at);
         CREATE INDEX IF NOT EXISTS idx_audit_transfer ON transfer_audit_logs(transfer_id);
+        CREATE INDEX IF NOT EXISTS idx_recipients_user ON transfer_recipients(user_id, is_explicit, transfer_id);
+        CREATE INDEX IF NOT EXISTS idx_transfers_archive ON transfers(archived_at, deleted_at, expires_at);
         ",
     )?;
 
@@ -198,6 +202,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE users ADD COLUMN last_ip TEXT", []);
     let _ = conn.execute("ALTER TABLE users ADD COLUMN mac_address TEXT", []);
     let _ = conn.execute("ALTER TABLE users ADD COLUMN deleted_at TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN sender_mac TEXT", []);
     let _ = conn.execute(
         "ALTER TABLE transfer_audit_logs ADD COLUMN actor_mac TEXT",

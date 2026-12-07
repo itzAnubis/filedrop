@@ -390,9 +390,10 @@ pub fn extract_auth_user(state: &AppState, headers: &HeaderMap) -> Option<db::Us
 
     if let Some(token) = get_cookie(headers, "filedrop_session") {
         let now = Utc::now().timestamp();
-        if let Some(uid) = crypto::verify_session_token(&token, now, &state.master_key)
+        if let Some((uid, session_epoch)) = crypto::verify_session_token(&token, now, &state.master_key)
             && let Ok(Some(user)) = db::get_user_by_id(&conn, uid)
             && user.is_active
+            && user.session_epoch == session_epoch
         {
             return Some(user);
         }
@@ -544,7 +545,7 @@ pub async fn login_submit(
     }
 
     let exp = (Utc::now() + Duration::hours(12)).timestamp();
-    let token = crypto::sign_session_token(user.id, exp, &state.master_key);
+    let token = crypto::sign_session_token(user.id, exp, user.session_epoch, &state.master_key);
 
     Response::builder()
         .status(StatusCode::SEE_OTHER)

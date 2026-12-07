@@ -393,9 +393,9 @@ pub fn verify_pin(pin: &str, stored_hash: &str) -> bool {
         .is_ok()
 }
 
-/// Signs a session token (`<user_id>.<exp_unix>.<sig_hex>`) using keyed SHA-256.
-pub fn sign_session_token(user_id: i64, exp_unix: i64, key: &[u8; 32]) -> String {
-    let payload = format!("{}.{}", user_id, exp_unix);
+/// Signs a session token (`<user_id>.<exp_unix>.<session_epoch>.<sig_hex>`) using keyed SHA-256.
+pub fn sign_session_token(user_id: i64, exp_unix: i64, session_epoch: i64, key: &[u8; 32]) -> String {
+    let payload = format!("{}.{}.{}", user_id, exp_unix, session_epoch);
     let sig = keyed_sha256(key, payload.as_bytes());
     format!("{}.{}", payload, sig)
 }
@@ -442,11 +442,12 @@ pub fn verify_drive_unlock_token(
     constant_time_eq(sig_hex.as_bytes(), expected_sig.as_bytes())
 }
 
-/// Verifies a signed session token and returns `user_id` if valid and unexpired.
-pub fn verify_session_token(token: &str, exp_now_unix: i64, key: &[u8; 32]) -> Option<i64> {
+/// Verifies a signed session token and returns `(user_id, session_epoch)` if valid and unexpired.
+pub fn verify_session_token(token: &str, exp_now_unix: i64, key: &[u8; 32]) -> Option<(i64, i64)> {
     let mut parts = token.split('.');
     let uid_str = parts.next()?;
     let exp_str = parts.next()?;
+    let epoch_str = parts.next()?;
     let sig_hex = parts.next()?;
     if parts.next().is_some() {
         return None;
@@ -454,14 +455,15 @@ pub fn verify_session_token(token: &str, exp_now_unix: i64, key: &[u8; 32]) -> O
 
     let user_id: i64 = uid_str.parse().ok()?;
     let exp_unix: i64 = exp_str.parse().ok()?;
+    let session_epoch: i64 = epoch_str.parse().ok()?;
     if exp_unix < exp_now_unix {
         return None;
     }
 
-    let payload = format!("{}.{}", user_id, exp_unix);
+    let payload = format!("{}.{}.{}", user_id, exp_unix, session_epoch);
     let expected_sig = keyed_sha256(key, payload.as_bytes());
     if constant_time_eq(sig_hex.as_bytes(), expected_sig.as_bytes()) {
-        Some(user_id)
+        Some((user_id, session_epoch))
     } else {
         None
     }

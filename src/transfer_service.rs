@@ -301,98 +301,112 @@ async fn process_multipart_upload_inner(
 }
 
 /// Validates access, verifies PIN, decrypts blob, records per-user download, and returns file Response.
-pub fn execute_download(
+pub async fn execute_download(
     state: &AppState,
     transfer_id: &str,
     actor_id: i64,
     actor_ip: &str,
     provided_pin: Option<String>,
 ) -> Result<Response, DownloadError> {
-    let conn = state.db.lock().unwrap();
-    let _ = db::sync_archived_transfers(&conn);
+    // Phase 1: authorization, PIN verification, and metadata lookup under the DB lock.
+    let (original_filename, mime_type, stored_blob_name, nonce_hex, is_sender, is_admin) = {
+        let conn = state.db.lock().unwrap();
 
-    let (actor_dept, actor_role): (String, String) = conn
-        .query_row(
-            "SELECT department, role FROM users WHERE id = ?1 AND is_active = 1",
-            params![actor_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .map_err(|_| DownloadError::UnauthorizedUser)?;
+        let (actor_dept, actor_role): (String, String) = conn
+            .query_row(
+                "SELECT department, role FROM users WHERE id = ?1 AND is_active = 1",
+                params![actor_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|_| DownloadError::UnauthorizedUser)?;
 
-    let row_res = conn.query_row(
-        "SELECT sender_id, original_filename, mime_type, stored_blob_name, nonce_hex,
+        let row_res = conn.query_row(
+            "SELECT sender_id, original_filename, mime_type, stored_blob_name, nonce_hex,
                 visibility_mode, target_department, pin_hash, failed_pin_attempts, is_locked,
-                archived_at, revoked_at, deleted_at
+                archived_at, revoked_at, deleted_at,
+                (expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) AS is_expired,
+                recipient_downloads, max_downloads
          FROM transfers WHERE id = ?1",
-        params![transfer_id],
-        |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, Option<String>>(6)?,
-                r.get::<_, Option<String>>(7)?,
-                r.get::<_, i64>(8)?,
-                r.get::<_, i64>(9)?,
-                r.get::<_, Option<String>>(10)?,
-                r.get::<_, Option<String>>(11)?,
-                r.get::<_, Option<String>>(12)?,
-            ))
-        },
-    );
+            params![transfer_id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, i64>(8)?,
+                    r.get::<_, i64>(9)?,
+                    r.get::<_, Option<String>>(10)?,
+                    r.get::<_, Option<String>>(11)?,
+                    r.get::<_, Option<String>>(12)?,
+                    r.get::<_, i64>(13)?,
+                    r.get::<_, i64>(14)?,
+                    r.get::<_, Option<i64>>(15)?,
+                ))
+            },
+        );
 
-    let (
-        sender_id,
-        original_filename,
-        mime_type,
-        stored_blob_name,
-        nonce_hex,
-        visibility_mode,
-        target_department,
-        pin_hash,
-        failed_attempts,
-        is_locked,
-        archived_at,
-        revoked_at,
-        deleted_at,
-    ) = row_res.map_err(|_| DownloadError::NotFound)?;
+        let (
+            sender_id,
+            original_filename,
+            mime_type,
+            stored_blob_name,
+            nonce_hex,
+            visibility_mode,
+            target_department,
+            pin_hash,
+            failed_attempts,
+            is_locked,
+            archived_at,
+            revoked_at,
+            deleted_at,
+            is_expired,
+            recipient_downloads,
+            max_downloads,
+        ) = row_res.map_err(|_| DownloadError::NotFound)?;
 
-    if deleted_at.is_some() || revoked_at.is_some() {
-        return Err(DownloadError::Gone("This transfer is no longer available".to_string()));
-    }
-
-    let is_sender = actor_id == sender_id;
-    let is_admin = actor_role == "admin";
-    if !is_sender && !is_admin {
-        if archived_at.is_some() {
+        if deleted_at.is_some() || revoked_at.is_some() {
             return Err(DownloadError::Gone(
-                "This transfer has expired and is archived for the sender".to_string(),
+                "This transfer is no longer available".to_string(),
             ));
         }
 
-        let allowed = match visibility_mode.as_str() {
-            "link_only" => true,
-            "department" => db::department_matches(target_department.as_deref(), &actor_dept),
-            "specific_users" => db::is_explicit_recipient(&conn, transfer_id, actor_id),
-            _ => false,
-        };
-        if !allowed {
-            return Err(DownloadError::Forbidden);
-        }
+        let is_sender = actor_id == sender_id;
+        let is_admin = actor_role == "admin";
+        if !is_sender && !is_admin {
+            if archived_at.is_some()
+                || is_expired != 0
+                || max_downloads.is_some_and(|limit| recipient_downloads >= limit)
+            {
+                return Err(DownloadError::Gone(
+                    "This transfer has expired or reached its download limit".to_string(),
+                ));
+            }
 
-        if is_locked == 1 {
-            return Err(DownloadError::Locked);
-        }
+            let allowed = match visibility_mode.as_str() {
+                "link_only" => true,
+                "department" => db::department_matches(target_department.as_deref(), &actor_dept),
+                "specific_users" => db::is_explicit_recipient(&conn, transfer_id, actor_id),
+                _ => false,
+            };
+            if !allowed {
+                return Err(DownloadError::Forbidden);
+            }
 
-        if let Some(ref expected_hash) = pin_hash {
-            let candidate = provided_pin.as_deref().unwrap_or("");
-            if !crypto::verify_pin(candidate, expected_hash) {
-                let new_attempts = failed_attempts + 1;
-                let lock_now = if new_attempts >= 5 { 1 } else { 0 };
-                let _ = conn.execute(
+            if is_locked == 1 {
+                return Err(DownloadError::Locked);
+            }
+
+            if let Some(ref expected_hash) = pin_hash {
+                let candidate = provided_pin.as_deref().unwrap_or("");
+                if !crypto::verify_pin(candidate, expected_hash) {
+                    let new_attempts = failed_attempts + 1;
+                    let lock_now = if new_attempts >= 5 { 1 } else { 0 };
+                    let _ = conn.execute(
                     "UPDATE transfers
                      SET failed_pin_attempts = ?1,
                          is_locked = ?2,
@@ -403,68 +417,124 @@ pub fn execute_download(
                      WHERE id = ?3",
                     params![new_attempts, lock_now, transfer_id],
                 );
-                let action = if lock_now == 1 {
-                    "LOCKED_BRUTE_FORCE"
-                } else {
-                    "DOWNLOAD_FAIL_PW"
-                };
-                let _ = db::log_audit_event(
-                    &conn,
-                    transfer_id,
-                    Some(actor_id),
-                    actor_ip,
-                    action,
-                    &format!("Invalid PIN attempt #{}", new_attempts),
-                );
-                return Err(DownloadError::InvalidPin);
+                    let action = if lock_now == 1 {
+                        "LOCKED_BRUTE_FORCE"
+                    } else {
+                        "DOWNLOAD_FAIL_PW"
+                    };
+                    let _ = db::log_audit_event(
+                        &conn,
+                        transfer_id,
+                        Some(actor_id),
+                        actor_ip,
+                        action,
+                        &format!("Invalid PIN attempt #{}", new_attempts),
+                    );
+                    return Err(DownloadError::InvalidPin);
+                }
             }
         }
-    }
 
-    let blob_path = state.blob_dir.join(&stored_blob_name);
-    let ciphertext = fs::read(&blob_path).map_err(|_| DownloadError::MissingBlob)?;
-    let plaintext = crypto::decrypt_bytes(&ciphertext, &nonce_hex, &state.master_key)
-        .map_err(DownloadError::DecryptFailed)?;
+        (
+            original_filename,
+            mime_type,
+            stored_blob_name,
+            nonce_hex,
+            is_sender,
+            is_admin,
+        )
+    };
 
-    // Always count every download (sender, admin, and recipients) in total numbers
-    let _ = conn.execute(
-        "UPDATE transfers SET download_count = download_count + 1 WHERE id = ?1",
-        params![transfer_id],
-    );
-    if !is_sender {
-        let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
-    }
+    // Phase 2: read and decrypt outside the lock and off the async worker threads.
+    let blob_dir = state.blob_dir.clone();
+    let master_key = state.master_key;
+    let plaintext = tokio::task::spawn_blocking(move || {
+        let blob_path = blob_dir.join(&stored_blob_name);
+        let ciphertext = fs::read(&blob_path).map_err(|_| DownloadError::MissingBlob)?;
+        crypto::decrypt_bytes(&ciphertext, &nonce_hex, &master_key)
+            .map_err(DownloadError::DecryptFailed)
+    })
+    .await
+    .map_err(|_| DownloadError::DecryptFailed("Decryption task failed".to_string()))??;
 
-    // Only non-sender, non-admin downloads count toward the recipient max_downloads limit
-    if !is_sender && !is_admin {
+    // Phase 3: re-check state and record counters/audit under the lock.
+    {
+        let conn = state.db.lock().unwrap();
+        let (archived_at, revoked_at, deleted_at, recipient_downloads, max_downloads): (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            i64,
+            Option<i64>,
+        ) = conn
+            .query_row(
+                "SELECT archived_at, revoked_at, deleted_at, recipient_downloads, max_downloads
+             FROM transfers WHERE id = ?1",
+                params![transfer_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|_| DownloadError::NotFound)?;
+
+        if deleted_at.is_some() || revoked_at.is_some() {
+            return Err(DownloadError::Gone(
+                "This transfer is no longer available".to_string(),
+            ));
+        }
+        if !is_sender && !is_admin {
+            if archived_at.is_some() {
+                return Err(DownloadError::Gone(
+                    "This transfer has expired and is archived for the sender".to_string(),
+                ));
+            }
+            if let Some(limit) = max_downloads
+                && recipient_downloads >= limit
+            {
+                return Err(DownloadError::Gone(
+                    "This transfer has reached its download limit".to_string(),
+                ));
+            }
+        }
+
+        // Always count every download (sender, admin, and recipients) in total numbers
         let _ = conn.execute(
-            "UPDATE transfers SET recipient_downloads = recipient_downloads + 1 WHERE id = ?1",
+            "UPDATE transfers SET download_count = download_count + 1 WHERE id = ?1",
             params![transfer_id],
         );
-        let _ = db::sync_archived_transfers(&conn);
-    }
+        if !is_sender {
+            let _ = db::record_recipient_download(&conn, transfer_id, actor_id);
+        }
 
-    let _ = db::log_audit_event(
-        &conn,
-        transfer_id,
-        Some(actor_id),
-        actor_ip,
-        "DOWNLOAD_OK",
-        if is_sender {
-            "Sender downloaded own vault copy"
-        } else if is_admin {
-            "Admin downloaded file"
-        } else {
-            "Recipient downloaded file"
-        },
-    );
+        // Only non-sender, non-admin downloads count toward the recipient max_downloads limit
+        if !is_sender && !is_admin {
+            let _ = conn.execute(
+                "UPDATE transfers SET recipient_downloads = recipient_downloads + 1 WHERE id = ?1",
+                params![transfer_id],
+            );
+            let _ = db::sync_archived_transfers(&conn);
+        }
+
+        let _ = db::log_audit_event(
+            &conn,
+            transfer_id,
+            Some(actor_id),
+            actor_ip,
+            "DOWNLOAD_OK",
+            if is_sender {
+                "Sender downloaded own vault copy"
+            } else if is_admin {
+                "Admin downloaded file"
+            } else {
+                "Recipient downloaded file"
+            },
+        );
+    }
 
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime_type)
         .header(
             header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{}\"", original_filename),
+            crate::util::content_disposition(&original_filename),
         )
         .body(axum::body::Body::from(plaintext))
         .unwrap())

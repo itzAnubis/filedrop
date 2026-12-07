@@ -457,13 +457,12 @@ pub async fn programs_download_handler(
         return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
     };
 
-    let safe_name = prog.original_filename.replace('"', "_");
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .header(
             header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{}\"", safe_name),
+            crate::util::content_disposition(&prog.original_filename),
         )
         .header("X-Content-Type-Options", "nosniff")
         .header(header::CACHE_CONTROL, "no-store")

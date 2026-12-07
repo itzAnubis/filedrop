@@ -37,7 +37,11 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f471f" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
           <span>{% if is_rtl %}اختر الملفات (متعدد){% else %}Select File(s){% endif %}</span>
         </label>
-        <input id="file" name="file" type="file" multiple required>
+        <div class="upload-dropzone" data-dropzone>
+          <input id="file" name="file" type="file" multiple required>
+          <div class="upload-dropzone-hint">{% if is_rtl %}اسحب الملفات وأفلتها هنا أو اضغط للاختيار{% else %}Drag &amp; drop files here or click to browse{% endif %}</div>
+          <div class="upload-file-chips" data-file-chips></div>
+        </div>
       </div>
 
       <div class="upload-bar-field">
@@ -59,7 +63,7 @@
           <span>{% if is_rtl %}المستلمون المصرح لهم{% else %}Allowed Recipients{% endif %}</span>
         </label>
         <div class="multi-dropdown" id="recipients-dropdown">
-          <button type="button" class="multi-dropdown-trigger" onclick="toggleMultiDropdown('recipients-dropdown', event)">
+          <button type="button" class="multi-dropdown-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleMultiDropdown('recipients-dropdown', event)">
             <span id="recipients-label">{% if is_rtl %}اختر المستلمين...{% else %}Select recipients...{% endif %}</span>
             <span style="display:inline-flex;align-items:center;gap:0.35rem;">
               <span class="count-pill mono" id="recipients-count">0</span>
@@ -91,7 +95,7 @@
           <span>{% if is_rtl %}الأقسام المستهدفة{% else %}Target Departments{% endif %}</span>
         </label>
         <div class="multi-dropdown" id="departments-dropdown">
-          <button type="button" class="multi-dropdown-trigger" onclick="toggleMultiDropdown('departments-dropdown', event)">
+          <button type="button" class="multi-dropdown-trigger" aria-haspopup="true" aria-expanded="false" onclick="toggleMultiDropdown('departments-dropdown', event)">
             <span id="departments-label">{% if is_rtl %}اختر الأقسام...{% else %}Select departments...{% endif %}</span>
             <span style="display:inline-flex;align-items:center;gap:0.35rem;">
               <span class="count-pill mono" id="departments-count">0</span>
@@ -171,7 +175,7 @@
 
 <!-- Full-Width Incoming & Sent Drops (Conditional 5s Live Poll via X-State-Ver) -->
 <div id="live-dashboard-tables"
-     hx-get="/"
+     hx-get="/?ipage={{ inbox_page }}&amp;spage={{ sent_page }}"
      hx-trigger="every 5s [document.visibilityState === 'visible'], refreshNow"
      hx-select="#live-dashboard-tables"
      hx-target="#live-dashboard-tables"
@@ -238,7 +242,7 @@
               <span class="muted">-</span>
               {% endif %}
             </td>
-            <td class="mono">{{ item.expires_at }}</td>
+            <td class="mono"><span data-time="{{ item.expires_at }}">{{ item.expires_at }}</span></td>
             <td>
               <a class="btn btn-sm" href="/d/{{ item.id }}">{% if is_rtl %}فتح / تنزيل{% else %}Open{% endif %}</a>
             </td>
@@ -246,6 +250,13 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
+    {% endif %}
+    {% if inbox_page > 1 || inbox_has_next %}
+    <div class="pager">
+      {% if inbox_page > 1 %}<a class="btn btn-secondary btn-sm" href="/?ipage={{ inbox_page - 1 }}&amp;spage={{ sent_page }}">{% if is_rtl %}السابق{% else %}Previous{% endif %}</a>{% endif %}
+      <span class="muted mono">{% if is_rtl %}صفحة{% else %}Page{% endif %} {{ inbox_page }}</span>
+      {% if inbox_has_next %}<a class="btn btn-secondary btn-sm" href="/?ipage={{ inbox_page + 1 }}&amp;spage={{ sent_page }}">{% if is_rtl %}التالي{% else %}Next{% endif %}</a>{% endif %}
     </div>
     {% endif %}
   </section>
@@ -366,6 +377,13 @@
       </table>
     </div>
     {% endif %}
+    {% if sent_page > 1 || sent_has_next %}
+    <div class="pager">
+      {% if sent_page > 1 %}<a class="btn btn-secondary btn-sm" href="/?ipage={{ inbox_page }}&amp;spage={{ sent_page - 1 }}">{% if is_rtl %}السابق{% else %}Previous{% endif %}</a>{% endif %}
+      <span class="muted mono">{% if is_rtl %}صفحة{% else %}Page{% endif %} {{ sent_page }}</span>
+      {% if sent_has_next %}<a class="btn btn-secondary btn-sm" href="/?ipage={{ inbox_page }}&amp;spage={{ sent_page + 1 }}">{% if is_rtl %}التالي{% else %}Next{% endif %}</a>{% endif %}
+    </div>
+    {% endif %}
   </section>
 </div>
 
@@ -382,14 +400,23 @@ function toggleMultiDropdown(id, ev) {
   const el = document.getElementById(id);
   const wasOpen = el.classList.contains('open');
   closeAllDropdowns();
-  if (!wasOpen) el.classList.add('open');
+  if (!wasOpen) {
+    el.classList.add('open');
+    const trigger = el.querySelector('.multi-dropdown-trigger');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  }
 }
 
 function closeAllDropdowns() {
-  document.querySelectorAll('.multi-dropdown.open').forEach(el => el.classList.remove('open'));
+  document.querySelectorAll('.multi-dropdown.open').forEach(el => {
+    el.classList.remove('open');
+    const trigger = el.querySelector('.multi-dropdown-trigger');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  });
 }
 
 document.addEventListener('click', closeAllDropdowns);
+document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeAllDropdowns(); });
 
 function filterDropdownList(listId, q) {
   const term = (q || '').toLowerCase().trim();

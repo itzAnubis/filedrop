@@ -1694,4 +1694,69 @@ tbody tr:hover {
   font-size: 0.86rem;
 }
 
+/* Table pagination */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.75rem 0.25rem 0.15rem;
+}
+
+/* Upload dropzone + selected-file chips */
+.upload-dropzone {
+  position: relative;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 0.55rem 0.7rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.upload-dropzone.dragover {
+  border-color: var(--military-green);
+  background: var(--primary-soft);
+}
+
+.upload-dropzone input[type="file"] {
+  width: 100%;
+}
+
+.upload-dropzone-hint {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.upload-file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.18rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  color: var(--text);
+}
+
+.file-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0 0.1rem;
+}
+
 

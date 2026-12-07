@@ -16,6 +16,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     Form,
 };
+use chrono::Utc;
 use rusqlite::{params, Connection};
 use std::net::SocketAddr;
 
@@ -29,6 +30,10 @@ struct DashboardTemplate {
     departments: Vec<String>,
     inbox: Vec<db::TransferSummary>,
     sent: Vec<db::TransferSummary>,
+    inbox_page: i64,
+    sent_page: i64,
+    inbox_has_next: bool,
+    sent_has_next: bool,
     state_ver: i64,
     max_upload_mb: usize,
     flash_ok: Option<String>,
@@ -50,6 +55,17 @@ struct DropGateTemplate {
     max_upload_mb: usize,
     error: Option<String>,
     unavailable_reason: Option<String>,
+    flash_ok: Option<String>,
+    flash_err: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "transfer_trash.html")]
+struct TrashTemplate {
+    is_rtl: bool,
+    client_ip: String,
+    current_user: Option<db::UserRecord>,
+    items: Vec<db::TrashTransferItem>,
     flash_ok: Option<String>,
     flash_err: Option<String>,
 }
@@ -91,8 +107,27 @@ pub async fn dashboard_page(
         .unwrap_or(user);
     let active_users = db::list_active_users(&conn).unwrap_or_default();
     let departments = db::list_departments(&conn).unwrap_or_default();
-    let inbox = db::list_recipient_inbox(&conn, user.id, &user.department).unwrap_or_default();
-    let sent = db::list_sender_vault(&conn, user.id).unwrap_or_default();
+
+    const PAGE_SIZE: i64 = 40;
+    let inbox_page = q.ipage.unwrap_or(1).max(1);
+    let sent_page = q.spage.unwrap_or(1).max(1);
+    let inbox = db::list_recipient_inbox_page(
+        &conn,
+        user.id,
+        &user.department,
+        PAGE_SIZE,
+        (inbox_page - 1).saturating_mul(PAGE_SIZE),
+    )
+    .unwrap_or_default();
+    let sent = db::list_sender_vault_page(
+        &conn,
+        user.id,
+        PAGE_SIZE,
+        (sent_page - 1).saturating_mul(PAGE_SIZE),
+    )
+    .unwrap_or_default();
+    let inbox_has_next = inbox.len() as i64 == PAGE_SIZE;
+    let sent_has_next = sent.len() as i64 == PAGE_SIZE;
 
     render_html(DashboardTemplate {
         is_rtl,
@@ -102,11 +137,59 @@ pub async fn dashboard_page(
         departments,
         inbox,
         sent,
+        inbox_page,
+        sent_page,
+        inbox_has_next,
+        sent_has_next,
         state_ver,
         max_upload_mb: state.max_upload_mb,
         flash_ok: translate_flash(q.ok, is_rtl),
         flash_err: translate_flash(q.err, is_rtl),
     })
+}
+
+pub async fn transfer_trash_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Query(q): Query<DashboardQuery>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login?next=/trash").into_response();
+    };
+
+    let is_rtl = is_rtl_request(&headers);
+    let client_ip = extract_client_ip(&headers, addr);
+    let conn = state.db.lock().unwrap();
+    let items = db::list_deleted_transfers(&conn, user.id).unwrap_or_default();
+
+    render_html(TrashTemplate {
+        is_rtl,
+        client_ip,
+        current_user: Some(user),
+        items,
+        flash_ok: translate_flash(q.ok, is_rtl),
+        flash_err: translate_flash(q.err, is_rtl),
+    })
+}
+
+pub async fn ui_undelete_transfer(
+    State(state): State<AppState>,
+    Path(transfer_id): Path<String>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let Some(user) = extract_auth_user(&state, &headers) else {
+        return Redirect::to("/login").into_response();
+    };
+    let actor_ip = extract_client_ip(&headers, addr);
+    let conn = state.db.lock().unwrap();
+
+    match db::restore_deleted_transfer(&conn, &transfer_id, user.id, &actor_ip) {
+        Ok(true) => Redirect::to("/trash?ok=trash_restored").into_response(),
+        Ok(false) => Redirect::to("/trash?err=trash_restore_failed").into_response(),
+        Err(_) => Redirect::to("/trash?err=db_error").into_response(),
+    }
 }
 
 pub async fn ui_upload_transfer(
@@ -170,7 +253,8 @@ fn check_gate_availability(
     }
 
     if user.id != info.sender_id && user.role != "admin" {
-        if info.archived_at.is_some() {
+        let now = Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+        if info.archived_at.is_some() || info.expires_at <= now {
             return Some(if is_rtl {
                 "انتهت صلاحية هذا الملف أو تم استنفاد عدد التنزيلات.".to_string()
             } else {
@@ -392,7 +476,7 @@ pub async fn ui_download_transfer(
     let actor_ip = extract_client_ip(&headers, addr);
     let is_rtl = is_rtl_request(&headers);
 
-    match execute_download(&state, &transfer_id, user.id, &actor_ip, form.pin) {
+    match execute_download(&state, &transfer_id, user.id, &actor_ip, form.pin).await {
         Ok(resp) => resp,
         Err(err) => {
             let conn = state.db.lock().unwrap();

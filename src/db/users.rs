@@ -12,6 +12,7 @@ pub struct UserRecord {
     pub last_ip: Option<String>,
     pub mac_address: Option<String>,
     pub password_hash: String,
+    pub session_epoch: i64,
     pub is_active: bool,
     pub created_at: String,
 }
@@ -95,14 +96,15 @@ fn map_user_row(row: &rusqlite::Row) -> Result<UserRecord> {
         last_ip: row.get(6)?,
         mac_address: row.get(7)?,
         password_hash: row.get(8)?,
-        is_active: row.get::<_, i64>(9)? == 1,
-        created_at: row.get(10)?,
+        session_epoch: row.get(9)?,
+        is_active: row.get::<_, i64>(10)? == 1,
+        created_at: row.get(11)?,
     })
 }
 
 pub fn get_user_by_username(conn: &Connection, username: &str) -> Result<Option<UserRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
+        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, session_epoch, is_active, created_at
          FROM users WHERE username = ?1 AND deleted_at IS NULL",
     )?;
     let mut rows = stmt.query_map(params![username], map_user_row)?;
@@ -114,7 +116,7 @@ pub fn get_user_by_username(conn: &Connection, username: &str) -> Result<Option<
 
 pub fn get_user_by_id(conn: &Connection, user_id: i64) -> Result<Option<UserRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
+        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, session_epoch, is_active, created_at
          FROM users WHERE id = ?1",
     )?;
     let mut rows = stmt.query_map(params![user_id], map_user_row)?;
@@ -126,7 +128,7 @@ pub fn get_user_by_id(conn: &Connection, user_id: i64) -> Result<Option<UserReco
 
 pub fn list_users(conn: &Connection) -> Result<Vec<UserRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
+        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, session_epoch, is_active, created_at
          FROM users WHERE deleted_at IS NULL ORDER BY id ASC",
     )?;
     let rows = stmt.query_map([], map_user_row)?;
@@ -135,7 +137,7 @@ pub fn list_users(conn: &Connection) -> Result<Vec<UserRecord>> {
 
 pub fn list_active_users(conn: &Connection) -> Result<Vec<UserRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, is_active, created_at
+        "SELECT id, username, full_name, department, role, bound_ip, last_ip, mac_address, password_hash, session_epoch, is_active, created_at
          FROM users WHERE is_active = 1 AND deleted_at IS NULL ORDER BY full_name ASC",
     )?;
     let rows = stmt.query_map([], map_user_row)?;
@@ -152,7 +154,7 @@ pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Resu
 
 pub fn update_user_password(conn: &Connection, user_id: i64, new_password_hash: &str) -> Result<bool> {
     let changed = conn.execute(
-        "UPDATE users SET password_hash = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        "UPDATE users SET password_hash = ?1, session_epoch = session_epoch + 1 WHERE id = ?2 AND deleted_at IS NULL",
         params![new_password_hash, user_id],
     )?;
     Ok(changed > 0)
@@ -237,10 +239,8 @@ pub fn delete_department_and_users(
                 params![new_dept, u.id],
             )?;
             updated_count += 1;
-        } else if !is_protected {
-            if soft_delete_user(conn, u.id, actor_id, actor_ip)? {
-                deleted_count += 1;
-            }
+        } else if !is_protected && soft_delete_user(conn, u.id, actor_id, actor_ip)? {
+            deleted_count += 1;
         }
     }
 
@@ -297,7 +297,8 @@ pub fn update_user_with_mac(
     let changed = if let Some(pw_hash) = new_password_hash {
         conn.execute(
             "UPDATE users
-             SET full_name = ?1, department = ?2, role = ?3, bound_ip = ?4, mac_address = ?5, password_hash = ?6
+             SET full_name = ?1, department = ?2, role = ?3, bound_ip = ?4, mac_address = ?5,
+                 password_hash = ?6, session_epoch = session_epoch + 1
              WHERE id = ?7",
             params![
                 full_name,
