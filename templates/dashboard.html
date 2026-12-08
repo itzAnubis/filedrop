@@ -174,9 +174,9 @@
 </section>
 
 <!-- Full-Width Incoming & Sent Drops (Conditional 5s Live Poll via X-State-Ver) -->
-<div id="live-dashboard-tables"
+<div id="live-dashboard-tables" data-live-refresh
      hx-get="/?ipage={{ inbox_page }}&amp;spage={{ sent_page }}"
-     hx-trigger="every 5s [document.visibilityState === 'visible'], refreshNow"
+     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible']"
      hx-select="#live-dashboard-tables"
      hx-target="#live-dashboard-tables"
      hx-swap="outerHTML"

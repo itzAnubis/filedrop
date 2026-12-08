@@ -2,9 +2,9 @@
 {% block title %}{{ info.original_filename }} - FileDrop{% endblock %}
 
 {% block content %}
-<div id="live-drop-gate"
+<div id="live-drop-gate" data-live-refresh
      hx-get="/d/{{ info.id }}"
-     hx-trigger="every 5s [document.visibilityState === 'visible' && !this.querySelector('input:focus')], refreshNow"
+     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible' && !this.querySelector('input:focus')]"
      hx-select="#live-drop-gate"
      hx-target="#live-drop-gate"
      hx-swap="outerHTML"

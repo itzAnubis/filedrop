@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod crypto;
 mod db;
+mod events;
 mod security;
 mod state;
 mod transfer_service;
@@ -101,6 +102,7 @@ fn build_router_with_limit(state: AppState) -> Router {
         .route("/admin/departments/delete", post(ui::admin_delete_department))
         // JSON API routes
         .route("/api/health", get(api::health_check))
+        .route("/api/events", get(api::events_stream))
         .route("/api/unread-count", get(api::unread_inbox_count))
         .route("/api/transfers", post(api::upload_transfer))
         .route("/api/inbox", get(api::get_inbox))

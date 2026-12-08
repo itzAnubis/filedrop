@@ -372,6 +372,7 @@
   // Live Unread Inbox Badge + Optional Desktop Notification
   (function() {
     var badge = document.getElementById('sidebar-unread-badge');
+    document.addEventListener('filedrop:refresh', function() { pollUnread(); });
     if (!badge) return;
     var lastSeenId = sessionStorage.getItem('filedrop_last_notified_id') || '';
 
@@ -496,6 +497,18 @@
     }
     formatTimes();
     document.addEventListener('htmx:afterSwap', formatTimes);
+  })();
+
+  // Server-Sent Events: refresh live regions as soon as server state changes.
+  (function() {
+    if (!window.EventSource) return;
+    var source = new EventSource('/api/events');
+    source.addEventListener('refresh', function() {
+      document.querySelectorAll('[data-live-refresh]').forEach(function(el) {
+        if (window.htmx) htmx.trigger(el, 'refreshNow');
+      });
+      document.dispatchEvent(new Event('filedrop:refresh'));
+    });
   })();
 </script>
 {% endblock %}

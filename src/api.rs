@@ -1,18 +1,23 @@
 use crate::{
-    auth::{extract_api_user_id, extract_client_ip},
-    db,
+    auth::{extract_api_user_id, extract_auth_user, extract_client_ip},
+    db, events,
     state::AppState,
     transfer_service::{execute_download, process_multipart_upload, DownloadError, UploadError},
 };
 use axum::{
     extract::{ConnectInfo, Multipart, Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        IntoResponse, Response,
+    },
     Json,
 };
+use futures_util::stream;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use std::{convert::Infallible, net::SocketAddr};
+use tokio::sync::broadcast;
 
 #[derive(Serialize)]
 struct ErrorResponse {
@@ -43,6 +48,31 @@ pub async fn health_check(State(state): State<AppState>) -> Response {
         ),
         Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+}
+
+/// Server-Sent Events stream used by the UI to refresh live tables instantly.
+pub async fn events_stream(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if extract_auth_user(&state, &headers).is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    let receiver = events::subscribe();
+    let stream = stream::unfold(receiver, |mut receiver| async move {
+        loop {
+            match receiver.recv().await {
+                Ok(()) => {
+                    let event = Event::default().event("refresh").data("1");
+                    return Some((Ok::<_, Infallible>(event), receiver));
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 pub async fn upload_transfer(

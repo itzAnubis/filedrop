@@ -292,5 +292,6 @@ fn log_drive_event(
             details
         ],
     )?;
+    crate::events::notify();
     Ok(())
 }

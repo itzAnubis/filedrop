@@ -172,9 +172,9 @@
 </div>
 {% endif %}
 
-<div id="live-drive-contents"
+<div id="live-drive-contents" data-live-refresh
      hx-get="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}"
-     hx-trigger="every 5s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')], refreshNow"
+     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')]"
      hx-select="#live-drive-contents"
      hx-target="#live-drive-contents"
      hx-swap="outerHTML"

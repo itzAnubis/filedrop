@@ -8,9 +8,9 @@
 {% match flash_err %}
 {% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
 
-<div id="live-drives-list" class="card card-accent-blue"
+<div id="live-drives-list" class="card card-accent-blue" data-live-refresh
      hx-get="/drives"
-     hx-trigger="every 5s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')], refreshNow"
+     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')]"
      hx-select="#live-drives-list"
      hx-target="#live-drives-list"
      hx-swap="outerHTML"

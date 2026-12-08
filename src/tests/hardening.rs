@@ -283,6 +283,62 @@ async fn test_webdav_write_methods_roundtrip() {
 }
 
 #[tokio::test]
+async fn test_sse_endpoint_requires_auth_and_streams() {
+    let (app, temp_dir) = setup_test_app();
+    let connect = || ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000)));
+
+    let unauthorized = Request::builder()
+        .method("GET")
+        .uri("/api/events")
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(unauthorized).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let login = Request::builder()
+        .method("POST")
+        .uri("/login")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .extension(connect())
+        .body(Body::from("username=ahmed&password=pass123&next=/"))
+        .unwrap();
+    let login_resp = app.clone().oneshot(login).await.unwrap();
+    assert_eq!(login_resp.status(), StatusCode::SEE_OTHER);
+    let cookie = login_resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+
+    let sse = Request::builder()
+        .method("GET")
+        .uri("/api/events")
+        .header(header::COOKIE, cookie)
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    let sse_resp = app.oneshot(sse).await.unwrap();
+    assert_eq!(sse_resp.status(), StatusCode::OK);
+    assert!(sse_resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream"));
+
+    let _ = fs::remove_dir_all(temp_dir);
+}
+
+#[tokio::test]
 async fn test_same_origin_middleware_rejects_cross_origin_post() {
     let (app, temp_dir) = setup_test_app();
 

@@ -9,6 +9,7 @@ argon2 = "0.6.0"
 askama = "0.13"
 axum = { version = "0.8.9", features = ["multipart"] }
 chrono = { version = "0.4.45", features = ["serde"] }
+futures-util = "0.3"
 hex = "0.4.3"
 infer = "0.22.0"
 rand = "0.10.3"

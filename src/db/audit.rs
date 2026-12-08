@@ -82,6 +82,7 @@ pub fn log_audit_event(
         ],
     )?;
 
+    crate::events::notify();
     Ok(row_hash)
 }
 
