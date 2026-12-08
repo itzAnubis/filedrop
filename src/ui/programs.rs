@@ -449,11 +449,11 @@ pub async fn programs_download_handler(
     };
 
     let blob_path = state.blob_dir.join(&prog.stored_blob_name);
-    let Ok(ciphertext) = fs::read(&blob_path) else {
-        return (StatusCode::NOT_FOUND, "Encrypted installer missing").into_response();
-    };
-    let Ok(plaintext) = crypto::decrypt_bytes(&ciphertext, &prog.nonce_hex, &state.master_key)
-    else {
+    let Ok(body) = crate::http_stream::read_blob_body(
+        blob_path,
+        prog.nonce_hex.clone(),
+        state.master_key,
+    ) else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
     };
 
@@ -466,7 +466,7 @@ pub async fn programs_download_handler(
         )
         .header("X-Content-Type-Options", "nosniff")
         .header(header::CACHE_CONTROL, "no-store")
-        .body(axum::body::Body::from(plaintext))
+        .body(body.into_body())
         .unwrap()
 }
 

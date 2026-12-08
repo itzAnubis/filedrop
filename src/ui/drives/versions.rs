@@ -71,11 +71,11 @@ pub async fn drive_file_version_download_handler(
         info
     };
     let blob_path = state.blob_dir.join(&blob_info.stored_blob_name);
-    let Ok(ciphertext) = fs::read(&blob_path) else {
-        return (StatusCode::NOT_FOUND, "Encrypted blob missing").into_response();
-    };
-    let Ok(plaintext) = crypto::decrypt_bytes(&ciphertext, &blob_info.nonce_hex, &state.master_key)
-    else {
+    let Ok(body) = crate::http_stream::read_blob_body(
+        blob_path,
+        blob_info.nonce_hex.clone(),
+        state.master_key,
+    ) else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
     };
     let version_name = format!("v{}_{}", blob_info.version_num, blob_info.name);
@@ -87,7 +87,7 @@ pub async fn drive_file_version_download_handler(
             crate::util::content_disposition(&version_name),
         )
         .header("X-Content-Type-Options", "nosniff")
-        .body(axum::body::Body::from(plaintext))
+        .body(body.into_body())
         .unwrap()
 }
 

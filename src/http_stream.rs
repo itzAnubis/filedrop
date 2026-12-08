@@ -42,6 +42,39 @@ impl Write for ChannelWriter {
     }
 }
 
+pub enum BlobBody {
+    Stream(ChannelStream),
+    Bytes(Vec<u8>),
+}
+
+impl BlobBody {
+    pub fn into_body(self) -> axum::body::Body {
+        match self {
+            BlobBody::Stream(stream) => axum::body::Body::from_stream(stream),
+            BlobBody::Bytes(bytes) => axum::body::Body::from(bytes),
+        }
+    }
+}
+
+/// Opens a blob as either a streaming body (chunked format) or an in-memory
+/// body (legacy whole-file format).
+pub fn read_blob_body(
+    path: PathBuf,
+    nonce_hex: String,
+    key: [u8; 32],
+) -> Result<BlobBody, String> {
+    if !path.is_file() {
+        return Err("Encrypted blob missing".to_string());
+    }
+    if stream_crypto::is_streaming_file(&path) {
+        Ok(BlobBody::Stream(decrypt_file_stream(path, nonce_hex, key)))
+    } else {
+        let ciphertext = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let plaintext = crate::crypto::decrypt_bytes(&ciphertext, &nonce_hex, &key)?;
+        Ok(BlobBody::Bytes(plaintext))
+    }
+}
+
 /// Decrypts a chunked blob file as it is consumed, with backpressure so only a
 /// few plaintext chunks are buffered at a time.
 pub fn decrypt_file_stream(path: PathBuf, nonce_hex: String, key: [u8; 32]) -> ChannelStream {
