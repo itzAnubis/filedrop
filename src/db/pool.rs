@@ -100,6 +100,17 @@ impl DbPool {
         }
     }
 
+    /// Returns `(idle, total, max)` connection counts.
+    pub fn stats(&self) -> (usize, usize, usize) {
+        match self.inner.state.lock() {
+            Ok(state) => (state.idle.len(), state.total, self.inner.max_size),
+            Err(poisoned) => {
+                let state = poisoned.into_inner();
+                (state.idle.len(), state.total, self.inner.max_size)
+            }
+        }
+    }
+
     pub fn lock(&self) -> Result<DbGuard<'_>, DbPoolError> {
         let mut state = self
             .inner

@@ -35,11 +35,13 @@ pub fn json_error(status: StatusCode, msg: impl Into<String>) -> Response {
 
 pub async fn health_check(State(state): State<AppState>) -> Response {
     let conn = state.db.lock().unwrap();
+    let (idle, total, max) = state.db.stats();
     match db::verify_audit_chain(&conn) {
         Ok(Ok(count)) => Json(serde_json::json!({
             "status": "ok",
             "audit_chain_intact": true,
-            "audit_events_verified": count
+            "audit_events_verified": count,
+            "db_pool": { "idle": idle, "total": total, "max": max }
         }))
         .into_response(),
         Ok(Err(corrupt_id)) => json_error(
