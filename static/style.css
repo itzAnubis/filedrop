@@ -1344,6 +1344,15 @@ input:focus, select:focus, textarea:focus {
   color: #713f12;
 }
 
+/* Unread counter sits on the dark sidebar, so it needs a solid high-contrast fill. */
+#sidebar-unread-badge {
+  background: var(--military-gold);
+  border-color: #fff1b8;
+  color: #142914;
+  font-weight: 900;
+  box-shadow: 0 0 0 2px rgba(230, 179, 26, 0.3), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
 /* ==========================================================================
    HIGH-DENSITY TABLES (Reference Dark Slate Header Style)
    ========================================================================== */
