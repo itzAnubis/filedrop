@@ -13,14 +13,17 @@ use crate::{
     util,
 };
 use axum::{
+    body::Bytes,
     extract::{ConnectInfo, Path, State},
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use chrono::DateTime;
 use std::net::SocketAddr;
+use uuid::Uuid;
 
-const DAV_ALLOW: &str = "OPTIONS, GET, HEAD, PROPFIND";
+const DAV_ALLOW: &str =
+    "OPTIONS, GET, HEAD, PROPFIND, PUT, MKCOL, DELETE, MOVE, LOCK, UNLOCK";
 
 #[derive(Debug)]
 enum DavError {
@@ -72,8 +75,9 @@ pub async fn handle_root(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     method: Method,
     headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
-    handle_inner(state, addr, method, headers, String::new()).await
+    handle_inner(state, addr, method, headers, String::new(), body).await
 }
 
 pub async fn handle_path(
@@ -82,8 +86,9 @@ pub async fn handle_path(
     method: Method,
     headers: HeaderMap,
     Path(path): Path<String>,
+    body: Bytes,
 ) -> Response {
-    handle_inner(state, addr, method, headers, path).await
+    handle_inner(state, addr, method, headers, path, body).await
 }
 
 async fn handle_inner(
@@ -92,6 +97,7 @@ async fn handle_inner(
     method: Method,
     headers: HeaderMap,
     raw_path: String,
+    body: Bytes,
 ) -> Response {
     if method == Method::OPTIONS {
         return dav_options();
@@ -112,6 +118,12 @@ async fn handle_inner(
         "GET" | "HEAD" => {
             get_file(&state, &user, &segments, method == Method::HEAD).await
         }
+        "PUT" => put_file(&state, &user, &segments, body).await,
+        "MKCOL" => mkcol(&state, &user, &segments),
+        "DELETE" => delete_resource(&state, &user, &segments),
+        "MOVE" => move_resource(&state, &user, &segments, &headers),
+        "LOCK" => lock_resource(&raw_path),
+        "UNLOCK" => StatusCode::NO_CONTENT.into_response(),
         _ => (
             StatusCode::METHOD_NOT_ALLOWED,
             [(header::ALLOW, DAV_ALLOW)],
@@ -124,7 +136,7 @@ fn dav_options() -> Response {
     (
         StatusCode::OK,
         [
-            (header::HeaderName::from_static("dav"), "1"),
+            (header::HeaderName::from_static("dav"), "1, 2"),
             (header::ALLOW, DAV_ALLOW),
             (header::HeaderName::from_static("ms-author-via"), "DAV"),
         ],
@@ -534,6 +546,318 @@ async fn get_file(
         .header(header::ETAG, etag)
         .header("X-Content-Type-Options", "nosniff")
         .body(axum::body::Body::from(plaintext))
+        .unwrap()
+}
+
+fn parent_target(
+    conn: &rusqlite::Connection,
+    user: &db::UserRecord,
+    segments: &[String],
+) -> Result<(String, Option<String>, String, db::DriveRole), DavError> {
+    if segments.len() < 2 {
+        return Err(DavError::Forbidden);
+    }
+    let name = segments.last().cloned().unwrap_or_default();
+    let parent = &segments[..segments.len() - 1];
+    let target = resolve(conn, user, parent)?;
+
+    let (drive_id, folder_id) = match target {
+        DavTarget::Drive { summary, .. } => (summary.id, None),
+        DavTarget::Folder {
+            drive_id,
+            folder_id,
+            ..
+        } => (drive_id, Some(folder_id)),
+        _ => return Err(DavError::Forbidden),
+    };
+
+    let role = db::resolve_user_drive_role(conn, &drive_id, user)
+        .map_err(|_| DavError::NotFound)?
+        .ok_or(DavError::Forbidden)?;
+    Ok((drive_id, folder_id, name, role))
+}
+
+async fn put_file(
+    state: &AppState,
+    user: &db::UserRecord,
+    segments: &[String],
+    body: Bytes,
+) -> Response {
+    if segments.len() < 2 {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    if body.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Empty file").into_response();
+    }
+
+    let (drive_id, folder_id, filename, role, quota, used, existed) = {
+        let conn = state.db.lock().unwrap();
+        let (drive_id, folder_id, filename, role) = match parent_target(&conn, user, segments) {
+            Ok(target) => target,
+            Err(err) => return err.into_response(),
+        };
+        if !role.can_upload() {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+
+        let existing = match resolve(&conn, user, segments) {
+            Ok(DavTarget::File { file, .. }) => Some(file),
+            Ok(_) => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
+            Err(DavError::NotFound) => None,
+            Err(err) => return err.into_response(),
+        };
+        if let Some(file) = &existing
+            && file.checked_out_by.is_some_and(|id| id != user.id)
+        {
+            return StatusCode::LOCKED.into_response();
+        }
+
+        let drive = db::get_drive_by_id(&conn, &drive_id).ok().flatten();
+        let quota = drive.and_then(|drive| drive.quota_bytes);
+        let used = db::get_drive_used_bytes(&conn, &drive_id).unwrap_or(0);
+        (drive_id, folder_id, filename, role, quota, used, existing.is_some())
+    };
+    let _ = role;
+
+    if let Some(quota) = quota
+        && used.saturating_add(body.len() as i64) > quota
+    {
+        return StatusCode::INSUFFICIENT_STORAGE.into_response();
+    }
+
+    let security = match crypto::inspect_file_security(&filename, &body) {
+        Ok(report) => report,
+        Err(_) => return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response(),
+    };
+    if !security.is_video && body.len() > state.max_upload_mb * 1024 * 1024 {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    }
+
+    let data = body.to_vec();
+    let master_key = state.master_key;
+    let encrypted = tokio::task::spawn_blocking(move || crypto::encrypt_bytes(&data, &master_key))
+        .await;
+    let (ciphertext, nonce_hex) = match encrypted {
+        Ok(Ok(value)) => value,
+        _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+
+    let blob_name = if security.is_quarantined {
+        format!("drv_{}.qenc", Uuid::new_v4())
+    } else {
+        format!("drv_{}.enc", Uuid::new_v4())
+    };
+    if std::fs::write(state.blob_dir.join(&blob_name), &ciphertext).is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+
+    let new_file_id = crypto::generate_short_code(8);
+    let new_version_id = Uuid::new_v4().to_string();
+    let security_flags = security.summary();
+    let conn = state.db.lock().unwrap();
+    let inserted = db::upload_drive_file_with_security(
+        &conn,
+        &drive_id,
+        folder_id.as_deref(),
+        &new_file_id,
+        &new_version_id,
+        &filename,
+        &security.mime_type,
+        body.len() as i64,
+        &blob_name,
+        &crypto::sha256_hex(&body),
+        &nonce_hex,
+        security.is_quarantined,
+        &security.security_status,
+        &security_flags,
+        user.id,
+    );
+    if inserted.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+
+    if existed {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        StatusCode::CREATED.into_response()
+    }
+}
+
+fn mkcol(state: &AppState, user: &db::UserRecord, segments: &[String]) -> Response {
+    if segments.len() < 2 {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let conn = state.db.lock().unwrap();
+    let (drive_id, parent_id, name, role) = match parent_target(&conn, user, segments) {
+        Ok(target) => target,
+        Err(err) => return err.into_response(),
+    };
+    if !role.can_mkdir() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match resolve(&conn, user, segments) {
+        Ok(_) => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        Err(DavError::NotFound) => {}
+        Err(err) => return err.into_response(),
+    }
+
+    let folder_id = crypto::generate_short_code(8);
+    match db::create_subfolder(
+        &conn,
+        &drive_id,
+        &folder_id,
+        parent_id.as_deref(),
+        &name,
+        None,
+        user.id,
+    ) {
+        Ok(()) => StatusCode::CREATED.into_response(),
+        Err(_) => StatusCode::CONFLICT.into_response(),
+    }
+}
+
+fn delete_resource(state: &AppState, user: &db::UserRecord, segments: &[String]) -> Response {
+    if segments.len() < 2 {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let conn = state.db.lock().unwrap();
+    let target = match resolve(&conn, user, segments) {
+        Ok(target) => target,
+        Err(err) => return err.into_response(),
+    };
+
+    match target {
+        DavTarget::File { drive_id, file, .. } => {
+            let role = db::resolve_user_drive_role(&conn, &drive_id, user).ok().flatten();
+            if !role.is_some_and(|role| role.can_edit()) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            match db::delete_drive_file(&conn, &drive_id, &file.id, user.id) {
+                Ok(Some(_)) => StatusCode::NO_CONTENT.into_response(),
+                Ok(None) => StatusCode::NOT_FOUND.into_response(),
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
+        }
+        DavTarget::Folder {
+            drive_id,
+            folder_id,
+            ..
+        } => {
+            let role = db::resolve_user_drive_role(&conn, &drive_id, user).ok().flatten();
+            if !role.is_some_and(|role| role.can_edit()) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            match db::delete_subfolder(&conn, &drive_id, &folder_id, user.id) {
+                Ok(Some(_)) => StatusCode::NO_CONTENT.into_response(),
+                Ok(None) => StatusCode::NOT_FOUND.into_response(),
+                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
+        }
+        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
+}
+
+fn move_resource(
+    state: &AppState,
+    user: &db::UserRecord,
+    segments: &[String],
+    headers: &HeaderMap,
+) -> Response {
+    let Some(destination) = headers.get("Destination").and_then(|value| value.to_str().ok()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let destination_path = if let Some(index) = destination.find("/dav/") {
+        &destination[index + 5..]
+    } else {
+        destination.trim_start_matches('/')
+    };
+    let destination_path = destination_path
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(destination_path);
+    let destination_segments: Vec<String> = destination_path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(util::percent_decode)
+        .collect();
+
+    if segments.len() < 2 || destination_segments.len() < 2 {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let conn = state.db.lock().unwrap();
+    let (source_drive, file) = match resolve(&conn, user, segments) {
+        Ok(DavTarget::File { drive_id, file, .. }) => (drive_id, file),
+        Ok(_) => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        Err(err) => return err.into_response(),
+    };
+    let source_role = db::resolve_user_drive_role(&conn, &source_drive, user)
+        .ok()
+        .flatten();
+    if !source_role.is_some_and(|role| role.can_edit()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
+    let (destination_drive, destination_folder, destination_name, destination_role) =
+        match parent_target(&conn, user, &destination_segments) {
+            Ok(target) => target,
+            Err(err) => return err.into_response(),
+        };
+    if destination_drive != source_drive {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    if !destination_role.can_upload() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if destination_name != file.name {
+        return StatusCode::CONFLICT.into_response();
+    }
+    match resolve(&conn, user, &destination_segments) {
+        Ok(_) => return StatusCode::PRECONDITION_FAILED.into_response(),
+        Err(DavError::NotFound) => {}
+        Err(err) => return err.into_response(),
+    }
+
+    match db::move_drive_file(&conn, &source_drive, &file.id, destination_folder.as_deref(), user.id)
+    {
+        Ok(true) => StatusCode::CREATED.into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Issues a permissive write lock token. Real concurrency protection for drive
+/// files remains the database checkout/check-in mechanism.
+fn lock_resource(raw_path: &str) -> Response {
+    let token = format!("opaquelocktoken:{}", Uuid::new_v4());
+    let href = if raw_path.trim_matches('/').is_empty() {
+        "/dav/".to_string()
+    } else {
+        format!("/dav/{}", raw_path.trim_matches('/'))
+    };
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+         <D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock>\
+         <D:locktype><D:write/></D:locktype>\
+         <D:lockscope><D:exclusive/></D:lockscope>\
+         <D:depth>infinity</D:depth>\
+         <D:owner><D:href>FileDrop</D:href></D:owner>\
+         <D:timeout>Second-3600</D:timeout>\
+         <D:locktoken><D:href>{}</D:href></D:locktoken>\
+         <D:lockroot><D:href>{}</D:href></D:lockroot>\
+         </D:activelock></D:lockdiscovery></D:prop>",
+        escape(&token),
+        escape(&href)
+    );
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(
+            header::HeaderName::from_static("lock-token"),
+            format!("<{}>", token),
+        )
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .body(axum::body::Body::from(xml))
         .unwrap()
 }
 

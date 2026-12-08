@@ -118,7 +118,7 @@ async fn test_webdav_requires_basic_auth_and_returns_multistatus() {
         .unwrap();
     let options_resp = app.clone().oneshot(options).await.unwrap();
     assert_eq!(options_resp.status(), StatusCode::OK);
-    assert_eq!(options_resp.headers().get("dav").unwrap(), "1");
+    assert_eq!(options_resp.headers().get("dav").unwrap(), "1, 2");
 
     let unauthorized = Request::builder()
         .method("PROPFIND")
@@ -147,6 +147,137 @@ async fn test_webdav_requires_basic_auth_and_returns_multistatus() {
     let xml = String::from_utf8(body.to_vec()).unwrap();
     assert!(xml.contains("<D:multistatus"));
     assert!(xml.contains("FileDrop"));
+
+    let _ = fs::remove_dir_all(temp_dir);
+}
+
+#[tokio::test]
+async fn test_webdav_write_methods_roundtrip() {
+    let (app, state, temp_dir) = setup_test_app_with_state();
+    {
+        let conn = state.db.lock().unwrap();
+        db::create_shared_drive(
+            &conn,
+            "davdrive",
+            "DAV Drive",
+            "",
+            1,
+            None,
+            false,
+            &[("IT_Systems".to_string(), db::DriveRole::Manager)],
+        )
+        .unwrap();
+    }
+
+    let auth = "Basic YWhtZWQ6cGFzczEyMw==";
+    let connect = || ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000)));
+
+    let mkcol = Request::builder()
+        .method("MKCOL")
+        .uri("/dav/davdrive/sub")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(mkcol).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+
+    let put = Request::builder()
+        .method("PUT")
+        .uri("/dav/davdrive/sub/note.txt")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::from("hello webdav"))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(put).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+
+    let overwrite = Request::builder()
+        .method("PUT")
+        .uri("/dav/davdrive/sub/note.txt")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::from("hello again"))
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(overwrite).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+
+    let get = Request::builder()
+        .method("GET")
+        .uri("/dav/davdrive/sub/note.txt")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    let get_resp = app.clone().oneshot(get).await.unwrap();
+    assert_eq!(get_resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(get_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(&body[..], b"hello again");
+
+    let mkcol_other = Request::builder()
+        .method("MKCOL")
+        .uri("/dav/davdrive/other")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(mkcol_other).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+
+    let mv = Request::builder()
+        .method("MOVE")
+        .uri("/dav/davdrive/sub/note.txt")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .header("Destination", "http://localhost/dav/davdrive/other/note.txt")
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(mv).await.unwrap().status(),
+        StatusCode::CREATED
+    );
+
+    let delete = Request::builder()
+        .method("DELETE")
+        .uri("/dav/davdrive/other/note.txt")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.clone().oneshot(delete).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+
+    let get_deleted = Request::builder()
+        .method("GET")
+        .uri("/dav/davdrive/other/note.txt")
+        .header("Host", "localhost")
+        .header("Authorization", auth)
+        .extension(connect())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(get_deleted).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
 
     let _ = fs::remove_dir_all(temp_dir);
 }
