@@ -49,6 +49,21 @@
   --shadow-md: 0 8px 24px rgba(18, 33, 18, 0.1);
 }
 
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1710;
+  --surface: #172117;
+  --surface-warm: #1d2a1d;
+  --surface-2: #141d14;
+  --border: #33452f;
+  --border-strong: #4a5f42;
+  --text: #e8eee3;
+  --muted: #a8b8a0;
+  --primary-soft: rgba(120, 180, 110, 0.16);
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
 * { box-sizing: border-box; }
 
 html, body {
