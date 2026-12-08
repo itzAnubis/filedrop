@@ -5,8 +5,9 @@ FileDrop: single-binary, offline-first encrypted file transfer + shared drives. 
 ## Commands
 
 - `cargo clippy -- -D warnings` then `cargo test` before finishing changes.
-- `cargo test` runs unit tests plus integration-style tests in `src/main.rs` (`mod tests`).
+- `cargo test` runs unit tests plus integration-style tests under `src/tests/`.
 - Single test: `cargo test test_shared_drive_end_to_end`.
+- HTTP end-to-end tests (real server, throwaway DB, Node built-ins only): `cargo build` then `node --test e2e/app.test.mjs`.
 - `cargo build --release` -> `target\release\filedrop.exe`. Templates and `static/` are embedded, so template/asset edits require a rebuild, not just a restart.
 - Deployment flow (stop running exe, copy binary to `dist\`, restart) is in `docs/BUILD_AND_RUN.md`.
 
