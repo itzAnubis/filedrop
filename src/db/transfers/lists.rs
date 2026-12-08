@@ -25,8 +25,10 @@ pub fn list_recipient_inbox_page(
             (t.pin_hash IS NOT NULL) AS has_pin,
             t.download_count, t.max_downloads, t.expires_at, t.created_at,
             t.parent_transfer_id, COALESCE(t.thread_id, t.id) AS eff_thread,
-            (SELECT COUNT(*) FROM transfers t2 WHERE COALESCE(t2.thread_id, t2.id) = COALESCE(t.thread_id, t.id) AND t2.deleted_at IS NULL) AS thread_count
+            (SELECT COUNT(*) FROM transfers t2 WHERE COALESCE(t2.thread_id, t2.id) = COALESCE(t.thread_id, t.id) AND t2.deleted_at IS NULL) AS thread_count,
+            su.full_name, su.department
          FROM transfers t
+         JOIN users su ON su.id = t.sender_id
          LEFT JOIN transfer_recipients tr ON tr.transfer_id = t.id
          WHERE t.deleted_at IS NULL
            AND t.revoked_at IS NULL
@@ -63,6 +65,8 @@ pub fn list_recipient_inbox_page(
             parent_transfer_id: row.get(16)?,
             thread_id: row.get(17)?,
             thread_count: row.get(18)?,
+            sender_name: row.get(19)?,
+            sender_department: row.get(20)?,
         })
     })?;
 
@@ -109,7 +113,9 @@ pub fn list_sender_vault_page(
             created_at,
             parent_transfer_id,
             COALESCE(thread_id, id) AS eff_thread,
-            (SELECT COUNT(*) FROM transfers t2 WHERE COALESCE(t2.thread_id, t2.id) = COALESCE(transfers.thread_id, transfers.id) AND t2.deleted_at IS NULL) AS thread_count
+            (SELECT COUNT(*) FROM transfers t2 WHERE COALESCE(t2.thread_id, t2.id) = COALESCE(transfers.thread_id, transfers.id) AND t2.deleted_at IS NULL) AS thread_count,
+            (SELECT full_name FROM users WHERE id = sender_id),
+            (SELECT department FROM users WHERE id = sender_id)
          FROM transfers
          WHERE sender_id = ?1
            AND deleted_at IS NULL
@@ -139,6 +145,8 @@ pub fn list_sender_vault_page(
             parent_transfer_id: row.get(17)?,
             thread_id: row.get(18)?,
             thread_count: row.get(19)?,
+            sender_name: row.get(20)?,
+            sender_department: row.get(21)?,
         })
     })?;
 

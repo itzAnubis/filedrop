@@ -207,6 +207,7 @@
         <thead>
           <tr>
             <th>{% if is_rtl %}الملف{% else %}File{% endif %}</th>
+            <th>{% if is_rtl %}المرسل{% else %}From{% endif %}</th>
             <th>{% if is_rtl %}الحجم{% else %}Size{% endif %}</th>
             <th>{% if is_rtl %}الحماية{% else %}Security{% endif %}</th>
             <th>{% if is_rtl %}ينتهي{% else %}Expires{% endif %}</th>
@@ -233,6 +234,10 @@
               {% if !item.security_flags.is_empty() %}
               <div style="font-size:0.78rem;color:#b91c1c;margin-top:0.2rem;">⚠ {{ item.display_security_flags(is_rtl) }}</div>
               {% endif %}
+            </td>
+            <td>
+              <strong>{{ item.sender_name }}</strong>
+              <br><span class="muted mono">{{ item.sender_department }}</span>
             </td>
             <td class="mono">{{ item.display_size(is_rtl) }}</td>
             <td>

@@ -9,6 +9,8 @@ pub(crate) use std::path::Path;
 pub struct TransferSummary {
     pub id: String,
     pub sender_id: i64,
+    pub sender_name: String,
+    pub sender_department: String,
     pub original_filename: String,
     pub mime_type: String,
     pub file_size_bytes: i64,
