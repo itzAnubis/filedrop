@@ -351,12 +351,22 @@ pub async fn drive_file_download_handler(
     }
 
     let blob_path = state.blob_dir.join(&blob_info.stored_blob_name);
-    let Ok(ciphertext) = fs::read(&blob_path) else {
+    if !blob_path.is_file() {
         return (StatusCode::NOT_FOUND, "Encrypted blob missing").into_response();
-    };
-    let Ok(plaintext) = crypto::decrypt_bytes(&ciphertext, &blob_info.nonce_hex, &state.master_key)
-    else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
+    }
+    let streaming = crate::stream_crypto::is_streaming_file(&blob_path);
+    let legacy_plaintext = if streaming {
+        None
+    } else {
+        let Ok(ciphertext) = fs::read(&blob_path) else {
+            return (StatusCode::NOT_FOUND, "Encrypted blob missing").into_response();
+        };
+        let Ok(plaintext) =
+            crypto::decrypt_bytes(&ciphertext, &blob_info.nonce_hex, &state.master_key)
+        else {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
+        };
+        Some(plaintext)
     };
 
     {
@@ -371,6 +381,16 @@ pub async fn drive_file_download_handler(
         );
     }
 
+    let body = if streaming {
+        axum::body::Body::from_stream(crate::http_stream::decrypt_file_stream(
+            blob_path,
+            blob_info.nonce_hex.clone(),
+            state.master_key,
+        ))
+    } else {
+        axum::body::Body::from(legacy_plaintext.expect("legacy plaintext"))
+    };
+
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, blob_info.mime_type)
@@ -379,6 +399,6 @@ pub async fn drive_file_download_handler(
             crate::util::content_disposition(&blob_info.name),
         )
         .header("X-Content-Type-Options", "nosniff")
-        .body(axum::body::Body::from(plaintext))
+        .body(body)
         .unwrap()
 }

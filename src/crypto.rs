@@ -367,8 +367,17 @@ pub fn encrypt_bytes(plaintext: &[u8], master_key: &[u8; 32]) -> Result<(Vec<u8>
     Ok((ciphertext, hex::encode(nonce_bytes)))
 }
 
-/// Decrypts ciphertext bytes using AES-256-GCM and verifies the authentication tag.
+/// Decrypts either a chunked (new) or legacy whole-file AES-GCM blob.
 pub fn decrypt_bytes(
+    ciphertext: &[u8],
+    nonce_hex: &str,
+    master_key: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    crate::stream_crypto::decrypt_any_to_vec(ciphertext, nonce_hex, master_key)
+}
+
+/// Decrypts a legacy whole-file AES-256-GCM blob.
+pub(crate) fn decrypt_legacy_bytes(
     ciphertext: &[u8],
     nonce_hex: &str,
     master_key: &[u8; 32],

@@ -7,7 +7,6 @@ use axum::{
 use chrono::{Duration, Utc};
 use rusqlite::params;
 use std::fs;
-use uuid::Uuid;
 
 pub struct CreatedTransfer {
     pub id: String,
@@ -41,6 +40,21 @@ pub enum DownloadError {
     InvalidPin,
     MissingBlob,
     DecryptFailed(String),
+}
+
+fn map_stream_upload_error(
+    err: crate::upload_stream::StreamUploadError,
+    max_upload_mb: usize,
+) -> UploadError {
+    use crate::upload_stream::StreamUploadError;
+    match err {
+        StreamUploadError::Empty => UploadError::EmptyFile,
+        StreamUploadError::TooLarge => UploadError::FileTooLarge(max_upload_mb),
+        StreamUploadError::Read(message) => UploadError::ReadFailed(message),
+        StreamUploadError::Encrypt(message) => UploadError::EncryptFailed(message),
+        StreamUploadError::Disk(message) => UploadError::DiskWriteFailed(message),
+        StreamUploadError::Blocked(reason) => UploadError::BlockedMalicious(reason),
+    }
 }
 
 pub struct ReplyThreadTarget<'a> {
@@ -89,7 +103,7 @@ async fn process_multipart_upload_inner(
     mut multipart: Multipart,
     reply_target: Option<ReplyThreadTarget<'_>>,
 ) -> Result<Vec<CreatedTransfer>, UploadError> {
-    let mut files_to_upload: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pending_uploads: Vec<crate::upload_stream::PendingUpload> = Vec::new();
     let mut visibility_mode = reply_target
         .as_ref()
         .map(|rt| rt.visibility_mode.to_string())
@@ -114,18 +128,27 @@ async fn process_multipart_upload_inner(
     let mut max_downloads: Option<i64> = None;
     let mut expires_in_hours: i64 = 24;
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    while let Ok(Some(mut field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         match name.as_str() {
             "file" | "files" => {
                 let fname = field.file_name().unwrap_or("upload.bin").to_string();
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|e| UploadError::ReadFailed(e.to_string()))?
-                    .to_vec();
-                if !bytes.is_empty() {
-                    files_to_upload.push((fname, bytes));
+                match crate::upload_stream::stream_field_to_blob(
+                    &mut field,
+                    &fname,
+                    &state.blob_dir,
+                    &state.master_key,
+                    state.max_upload_mb,
+                )
+                .await
+                {
+                    Ok(upload) => pending_uploads.push(upload),
+                    Err(err) => {
+                        for upload in &pending_uploads {
+                            upload.cleanup(&state.blob_dir);
+                        }
+                        return Err(map_stream_upload_error(err, state.max_upload_mb));
+                    }
                 }
             }
             "visibility_mode" => {
@@ -184,18 +207,32 @@ async fn process_multipart_upload_inner(
         }
     }
 
-    if files_to_upload.is_empty() {
+    if pending_uploads.is_empty() {
         return Err(UploadError::EmptyFile);
     }
     if visibility_mode == "specific_users" && recipient_ids.is_empty() {
+        for upload in &pending_uploads {
+            upload.cleanup(&state.blob_dir);
+        }
         return Err(UploadError::NoRecipients);
     }
     if visibility_mode == "department" && target_departments.is_empty() {
+        for upload in &pending_uploads {
+            upload.cleanup(&state.blob_dir);
+        }
         return Err(UploadError::NoDepartments);
     }
 
     let pin_hash = match pin {
-        Some(ref p) => Some(crypto::hash_pin(p).map_err(UploadError::EncryptFailed)?),
+        Some(ref p) => match crypto::hash_pin(p) {
+            Ok(hash) => Some(hash),
+            Err(err) => {
+                for upload in &pending_uploads {
+                    upload.cleanup(&state.blob_dir);
+                }
+                return Err(UploadError::EncryptFailed(err));
+            }
+        },
         None => None,
     };
 
@@ -209,90 +246,58 @@ async fn process_multipart_upload_inner(
         Some(target_departments.join(","))
     };
 
-    let mut created_list = Vec::with_capacity(files_to_upload.len());
+    let mut created_list = Vec::with_capacity(pending_uploads.len());
 
-    for (filename, file_bytes) in files_to_upload {
-        let security = match crypto::inspect_file_security(&filename, &file_bytes) {
-            Ok(rep) => rep,
-            Err(reason) => {
-                let conn = state.db.lock().unwrap();
-                let _ = db::log_audit_event(
-                    &conn,
-                    "REJECTED",
-                    Some(sender_id),
-                    sender_ip,
-                    "BLOCKED_MALICIOUS",
-                    &format!("Rejected '{}': {}", filename, reason),
-                );
-                return Err(UploadError::BlockedMalicious(reason));
-            }
-        };
-
-        // Videos bypass size limits; all other files respect state.max_upload_mb
-        if !security.is_video && file_bytes.len() > state.max_upload_mb * 1024 * 1024 {
-            return Err(UploadError::FileTooLarge(state.max_upload_mb));
-        }
-
-        let mime_type = security.mime_type.clone();
-        let security_flags = security.summary();
-
-        let sha256_hash = crypto::sha256_hex(&file_bytes);
-        let (ciphertext, nonce_hex) = crypto::encrypt_bytes(&file_bytes, &state.master_key)
-            .map_err(UploadError::EncryptFailed)?;
-
+    for (index, upload) in pending_uploads.iter().enumerate() {
         let transfer_id = crypto::generate_short_code(7);
-        let stored_blob_name = if security.is_quarantined {
-            format!("{}.qenc", Uuid::new_v4())
-        } else {
-            format!("{}.enc", Uuid::new_v4())
+        let security_flags = upload.security.summary();
+
+        let insert_res = {
+            let conn = state.db.lock().unwrap();
+            db::create_transfer(
+                &conn,
+                &db::NewTransfer {
+                    id: &transfer_id,
+                    sender_id,
+                    sender_ip,
+                    original_filename: &upload.filename,
+                    mime_type: &upload.security.mime_type,
+                    file_size_bytes: upload.size,
+                    stored_blob_name: &upload.blob_name,
+                    sha256_hash: &upload.sha256,
+                    nonce_hex: &upload.nonce_hex,
+                    is_sanitized: false,
+                    is_quarantined: upload.security.is_quarantined,
+                    security_status: &upload.security.security_status,
+                    security_flags: &security_flags,
+                    visibility_mode: &visibility_mode,
+                    target_department: target_department.as_deref(),
+                    pin_hash: pin_hash.as_deref(),
+                    max_downloads,
+                    note: note.as_deref(),
+                    expires_at: &expires_at,
+                    recipient_user_ids: &recipient_ids,
+                    parent_transfer_id: reply_target.as_ref().map(|rt| rt.parent_transfer_id),
+                    thread_id: reply_target.as_ref().map(|rt| rt.thread_id),
+                },
+            )
         };
-        let blob_path = state.blob_dir.join(&stored_blob_name);
-
-        fs::write(&blob_path, &ciphertext)
-            .map_err(|e| UploadError::DiskWriteFailed(e.to_string()))?;
-
-        let conn = state.db.lock().unwrap();
-        let insert_res = db::create_transfer(
-            &conn,
-            &db::NewTransfer {
-                id: &transfer_id,
-                sender_id,
-                sender_ip,
-                original_filename: &filename,
-                mime_type: &mime_type,
-                file_size_bytes: file_bytes.len() as i64,
-                stored_blob_name: &stored_blob_name,
-                sha256_hash: &sha256_hash,
-                nonce_hex: &nonce_hex,
-                is_sanitized: false,
-                is_quarantined: security.is_quarantined,
-                security_status: &security.security_status,
-                security_flags: &security_flags,
-                visibility_mode: &visibility_mode,
-                target_department: target_department.as_deref(),
-                pin_hash: pin_hash.as_deref(),
-                max_downloads,
-                note: note.as_deref(),
-                expires_at: &expires_at,
-                recipient_user_ids: &recipient_ids,
-                parent_transfer_id: reply_target.as_ref().map(|rt| rt.parent_transfer_id),
-                thread_id: reply_target.as_ref().map(|rt| rt.thread_id),
-            },
-        );
 
         if let Err(e) = insert_res {
-            let _ = fs::remove_file(&blob_path);
+            for stale in &pending_uploads[index..] {
+                stale.cleanup(&state.blob_dir);
+            }
             return Err(UploadError::DbFailed(e.to_string()));
         }
 
         created_list.push(CreatedTransfer {
             id: transfer_id,
-            original_filename: filename,
-            mime_type,
-            sha256_hash,
+            original_filename: upload.filename.clone(),
+            mime_type: upload.security.mime_type.clone(),
+            sha256_hash: upload.sha256.clone(),
             expires_at: expires_at.clone(),
-            is_quarantined: security.is_quarantined,
-            security_status: security.security_status,
+            is_quarantined: upload.security.is_quarantined,
+            security_status: upload.security.security_status.clone(),
             security_flags,
         });
     }
@@ -445,17 +450,31 @@ pub async fn execute_download(
         )
     };
 
-    // Phase 2: read and decrypt outside the lock and off the async worker threads.
-    let blob_dir = state.blob_dir.clone();
-    let master_key = state.master_key;
-    let plaintext = tokio::task::spawn_blocking(move || {
-        let blob_path = blob_dir.join(&stored_blob_name);
-        let ciphertext = fs::read(&blob_path).map_err(|_| DownloadError::MissingBlob)?;
-        crypto::decrypt_bytes(&ciphertext, &nonce_hex, &master_key)
-            .map_err(DownloadError::DecryptFailed)
-    })
-    .await
-    .map_err(|_| DownloadError::DecryptFailed("Decryption task failed".to_string()))??;
+    // Phase 2: prepare the payload outside the lock.
+    let blob_path = state.blob_dir.join(&stored_blob_name);
+    if !blob_path.is_file() {
+        return Err(DownloadError::MissingBlob);
+    }
+    let streaming = crate::stream_crypto::is_streaming_file(&blob_path);
+
+    // Legacy whole-file blobs are decrypted eagerly; chunked blobs stream below.
+    let legacy_plaintext = if streaming {
+        None
+    } else {
+        let legacy_path = blob_path.clone();
+        let legacy_nonce = nonce_hex.clone();
+        let master_key = state.master_key;
+        Some(
+            tokio::task::spawn_blocking(move || {
+                let ciphertext =
+                    fs::read(&legacy_path).map_err(|_| DownloadError::MissingBlob)?;
+                crypto::decrypt_bytes(&ciphertext, &legacy_nonce, &master_key)
+                    .map_err(DownloadError::DecryptFailed)
+            })
+            .await
+            .map_err(|_| DownloadError::DecryptFailed("Decryption task failed".to_string()))??,
+        )
+    };
 
     // Phase 3: re-check state and record counters/audit under the lock.
     {
@@ -529,6 +548,14 @@ pub async fn execute_download(
         );
     }
 
+    let body = if streaming {
+        let stream =
+            crate::http_stream::decrypt_file_stream(blob_path, nonce_hex, state.master_key);
+        axum::body::Body::from_stream(stream)
+    } else {
+        axum::body::Body::from(legacy_plaintext.expect("legacy plaintext"))
+    };
+
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, mime_type)
@@ -536,6 +563,6 @@ pub async fn execute_download(
             header::CONTENT_DISPOSITION,
             crate::util::content_disposition(&original_filename),
         )
-        .body(axum::body::Body::from(plaintext))
+        .body(body)
         .unwrap())
 }

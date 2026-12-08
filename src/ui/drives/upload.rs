@@ -1,5 +1,15 @@
 use super::*;
+use crate::upload_stream::{stream_field_to_blob, PendingUpload, StreamUploadError};
 
+fn upload_error_code(err: &StreamUploadError) -> &'static str {
+    match err {
+        StreamUploadError::Empty => "empty_file",
+        StreamUploadError::TooLarge => "file_too_large",
+        StreamUploadError::Blocked(_) => "blocked_file",
+        StreamUploadError::Encrypt(_) => "encrypt_failed",
+        StreamUploadError::Read(_) | StreamUploadError::Disk(_) => "disk_error",
+    }
+}
 
 pub async fn drive_upload_handler(
     State(state): State<AppState>,
@@ -30,9 +40,9 @@ pub async fn drive_upload_handler(
     }
 
     let mut folder_id: Option<String> = None;
-    let mut files_to_save: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pending: Vec<PendingUpload> = Vec::new();
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    while let Ok(Some(mut field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
         if name == "folder_id" {
             if let Ok(v) = field.text().await
@@ -42,10 +52,27 @@ pub async fn drive_upload_handler(
             }
         } else if name == "file" || name == "files" {
             let fname = field.file_name().unwrap_or("upload.bin").to_string();
-            if let Ok(bytes) = field.bytes().await
-                && !bytes.is_empty()
+            match stream_field_to_blob(
+                &mut field,
+                &fname,
+                &state.blob_dir,
+                &state.master_key,
+                state.max_upload_mb,
+            )
+            .await
             {
-                files_to_save.push((fname, bytes.to_vec()));
+                Ok(upload) => pending.push(upload),
+                Err(err) => {
+                    for upload in &pending {
+                        upload.cleanup(&state.blob_dir);
+                    }
+                    return Redirect::to(&format!(
+                        "/drives/{}?err={}",
+                        drive_id,
+                        upload_error_code(&err)
+                    ))
+                    .into_response();
+                }
             }
         }
     }
@@ -58,6 +85,9 @@ pub async fn drive_upload_handler(
                 .unwrap_or(None)
                 .is_none()
         {
+            for upload in &pending {
+                upload.cleanup(&state.blob_dir);
+            }
             return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
                 .into_response();
         }
@@ -71,52 +101,52 @@ pub async fn drive_upload_handler(
         )
         .is_some()
         {
+            for upload in &pending {
+                upload.cleanup(&state.blob_dir);
+            }
             return Redirect::to(&back_url).into_response();
         }
     }
 
-    if files_to_save.is_empty() {
+    if pending.is_empty() {
         return Redirect::to(&format!("{}?err=empty_file", back_url)).into_response();
     }
 
     // Enforce drive quota if configured
     if let Some(quota_bytes) = drive.quota_bytes {
-        let incoming_total: i64 = files_to_save.iter().map(|(_, b)| b.len() as i64).sum();
+        let incoming_total: i64 = pending.iter().map(|upload| upload.size).sum();
         let used = {
             let conn = state.db.lock().unwrap();
             db::get_drive_used_bytes(&conn, &drive_id).unwrap_or(0)
         };
         if used + incoming_total > quota_bytes {
+            for upload in &pending {
+                upload.cleanup(&state.blob_dir);
+            }
             return Redirect::to(&format!("{}?err=quota_exceeded", back_url)).into_response();
         }
     }
 
     let mut any_flagged = false;
-    for (raw_filename, data) in files_to_save {
+    for (index, upload) in pending.iter().enumerate() {
         // Support relative paths from webkitdirectory / folder drag-and-drop (e.g. "SubA/SubB/doc.pdf")
-        let normalized_path = raw_filename.replace('\\', "/");
+        let normalized_path = upload.filename.replace('\\', "/");
         let path_parts: Vec<&str> = normalized_path
             .split('/')
             .map(str::trim)
             .filter(|s| !s.is_empty() && *s != "." && *s != "..")
             .collect();
         let (rel_dirs, filename) = if path_parts.len() > 1 {
-            (&path_parts[..path_parts.len() - 1], path_parts[path_parts.len() - 1].to_string())
+            (
+                &path_parts[..path_parts.len() - 1],
+                path_parts[path_parts.len() - 1].to_string(),
+            )
         } else {
-            (&[][..], path_parts.first().copied().unwrap_or("upload.bin").to_string())
+            (
+                &[][..],
+                path_parts.first().copied().unwrap_or("upload.bin").to_string(),
+            )
         };
-
-        let Ok(security) = crypto::inspect_file_security(&filename, &data) else {
-            return Redirect::to(&format!("{}?err=blocked_file", back_url)).into_response();
-        };
-        if !security.is_video && data.len() > state.max_upload_mb * 1024 * 1024 {
-            return Redirect::to(&format!("{}?err=file_too_large", back_url)).into_response();
-        }
-        if security.is_quarantined || security.security_status == "SUSPICIOUS" {
-            any_flagged = true;
-        }
-        let mime_type = security.mime_type.clone();
-        let security_flags = security.summary();
 
         let target_folder_id: Option<String> = if rel_dirs.is_empty() {
             folder_id.clone()
@@ -141,48 +171,46 @@ pub async fn drive_upload_handler(
                 )
                 .unwrap_or(false);
             if locked_by_other {
+                for stale in &pending[index..] {
+                    stale.cleanup(&state.blob_dir);
+                }
                 return Redirect::to(&format!("{}?err=file_checked_out", back_url)).into_response();
             }
         }
 
-        let sha256_hash = crypto::sha256_hex(&data);
-        let Ok((ciphertext, nonce_hex)) = crypto::encrypt_bytes(&data, &state.master_key) else {
-            return Redirect::to(&format!("{}?err=encrypt_failed", back_url)).into_response();
-        };
-
-        let blob_name = if security.is_quarantined {
-            format!("drv_{}.qenc", Uuid::new_v4())
-        } else {
-            format!("drv_{}.enc", Uuid::new_v4())
-        };
-        let blob_path = state.blob_dir.join(&blob_name);
-        if fs::write(&blob_path, &ciphertext).is_err() {
-            return Redirect::to(&format!("{}?err=disk_error", back_url)).into_response();
-        }
-
         let new_file_id = crypto::generate_short_code(8);
         let new_version_id = Uuid::new_v4().to_string();
-        let conn = state.db.lock().unwrap();
-        if db::upload_drive_file_with_security(
-            &conn,
-            &drive_id,
-            target_folder_id.as_deref(),
-            &new_file_id,
-            &new_version_id,
-            &filename,
-            &mime_type,
-            data.len() as i64,
-            &blob_name,
-            &sha256_hash,
-            &nonce_hex,
-            security.is_quarantined,
-            &security.security_status,
-            &security_flags,
-            user.id,
-        )
-        .is_err()
-        {
+        let security_flags = upload.security.summary();
+        let inserted = {
+            let conn = state.db.lock().unwrap();
+            db::upload_drive_file_with_security(
+                &conn,
+                &drive_id,
+                target_folder_id.as_deref(),
+                &new_file_id,
+                &new_version_id,
+                &filename,
+                &upload.security.mime_type,
+                upload.size,
+                &upload.blob_name,
+                &upload.sha256,
+                &upload.nonce_hex,
+                upload.security.is_quarantined,
+                &upload.security.security_status,
+                &security_flags,
+                user.id,
+            )
+        };
+
+        if inserted.is_err() {
+            for stale in &pending[index..] {
+                stale.cleanup(&state.blob_dir);
+            }
             return Redirect::to(&format!("{}?err=db_error", back_url)).into_response();
+        }
+
+        if upload.security.is_quarantined || upload.security.security_status == "SUSPICIOUS" {
+            any_flagged = true;
         }
     }
 

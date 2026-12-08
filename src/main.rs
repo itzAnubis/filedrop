@@ -3,10 +3,13 @@ mod auth;
 mod crypto;
 mod db;
 mod events;
+mod http_stream;
 mod security;
 mod state;
+mod stream_crypto;
 mod transfer_service;
 mod ui;
+mod upload_stream;
 mod util;
 mod webdav;
 
