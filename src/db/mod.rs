@@ -1,8 +1,11 @@
 pub mod audit;
 pub mod drives;
+pub mod pool;
 pub mod programs;
 pub mod transfers;
 pub mod users;
+
+pub use pool::DbPool;
 
 #[cfg(test)]
 pub use audit::list_audit_logs;

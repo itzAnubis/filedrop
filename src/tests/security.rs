@@ -11,7 +11,7 @@ async fn test_video_unlimited_size_and_exe_quarantine_and_sus_flags() {
     db::create_user(&conn, "youssef", "Youssef", "Logistics", "user", None, &h1).unwrap(); // id = 2
 
     let state = AppState {
-        db: Arc::new(Mutex::new(conn)),
+        db: db::DbPool::single(conn),
         blob_dir: temp_dir.clone(),
         master_key: [0x22u8; 32],
         max_upload_mb: 1, // 1 MB cap for non-videos

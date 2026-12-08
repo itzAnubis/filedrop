@@ -17,7 +17,7 @@ fn setup_test_app_with_state() -> (Router, AppState, PathBuf) {
     db::create_user(&conn, "intruder", "Other", "Finance", "user", None, &h1).unwrap(); // id = 3
 
     let state = AppState {
-        db: Arc::new(Mutex::new(conn)),
+        db: db::DbPool::single(conn),
         blob_dir: temp_dir.clone(),
         master_key: [0x11u8; 32],
         max_upload_mb: 250,

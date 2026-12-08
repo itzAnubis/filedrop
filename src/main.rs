@@ -136,7 +136,7 @@ async fn main() {
     state::seed_default_users(&conn);
 
     let state = AppState {
-        db: Arc::new(Mutex::new(conn)),
+        db: db::DbPool::new(&cfg.db_path, conn, 4),
         blob_dir: cfg.blob_dir.clone(),
         master_key: cfg.master_key,
         max_upload_mb: cfg.max_upload_mb,
@@ -144,7 +144,7 @@ async fn main() {
     };
 
     // Background Reaper: archives expired/exhausted transfers periodically
-    let reaper_db = Arc::clone(&state.db);
+    let reaper_db = state.db.clone();
     let reaper_secs = cfg.reaper_interval_secs;
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(StdDuration::from_secs(reaper_secs));

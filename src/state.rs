@@ -1,4 +1,7 @@
-use crate::{crypto, db};
+use crate::{
+    crypto,
+    db::{self, DbPool},
+};
 use rusqlite::Connection;
 use rust_embed::Embed;
 use std::{
@@ -16,7 +19,7 @@ pub struct StaticAssets;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: Arc<Mutex<Connection>>,
+    pub db: DbPool,
     pub blob_dir: PathBuf,
     pub master_key: [u8; 32],
     pub max_upload_mb: usize,
