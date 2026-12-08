@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}دليل الاستخدام - FileDrop{% else %}User Manual - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}دليل الاستخدام — خزنة الملفات الآمنة{% else %}User Manual — FileDrop{% endif %}{% endblock %}
+{% block page_title %}{% if is_rtl %}دليل الاستخدام{% else %}User Manual{% endif %}{% endblock %}
 
 {% block content %}
 <div class="card">
@@ -7,7 +8,7 @@
 
   {% match current_user %}
   {% when Some with (u) %}
-  <div class="alert alert-ok">
+  <div class="alert alert-ok" role="status">
     {% if is_rtl %}
       دورك الحالي في النظام: <strong>
         {% if u.role == "admin" %}مدير النظام (admin){% else if u.role == "officer" %}ضابط / مراقب أمني (officer){% else %}مستخدم قياسي (user){% endif %}
@@ -19,7 +20,7 @@
     {% endif %}
   </div>
   {% when None %}
-  <div class="alert alert-error">
+  <div class="alert alert-error" role="alert">
     {% if is_rtl %}أنت غير مسجل الدخول حالياً. سجّل الدخول لعرض التعليمات الخاصة بدورك.{% else %}You are not signed in. Sign in to view role-specific instructions.{% endif %}
   </div>
   {% endmatch %}
@@ -120,7 +121,7 @@
   {% when None %}
   {% endmatch %}
 
-  <div style="margin-top:1.25rem;">
+  <div style="margin-top: var(--space-5);">
     <a class="btn btn-secondary" href="/">{% if is_rtl %}العودة إلى لوحة التحكم{% else %}Back to Dashboard{% endif %}</a>
   </div>
 </div>

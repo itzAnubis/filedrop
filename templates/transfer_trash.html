@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}سلة المحذوفات - FileDrop{% else %}Recycle Bin - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}سلة المحذوفات — خزنة الملفات الآمنة{% else %}Recycle Bin — FileDrop{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}سلة محذوفات الملفات{% else %}Transfer Recycle Bin{% endif %}{% endblock %}
 
 {% block content %}
 {% match flash_ok %}
 {% when Some with (msg) %}
-<div class="alert alert-ok">{{ msg }}</div>
+<div class="alert alert-ok" role="status">{{ msg }}</div>
 {% when None %}
 {% endmatch %}
 
 {% match flash_err %}
 {% when Some with (err) %}
-<div class="alert alert-error">{{ err }}</div>
+<div class="alert alert-error" role="alert">{{ err }}</div>
 {% when None %}
 {% endmatch %}
 

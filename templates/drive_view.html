@@ -3,9 +3,9 @@
 {% block content %}
 
 {% match flash_ok %}
-{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% when None %}{% endmatch %}
 {% match flash_err %}
-{% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-error" role="alert">{{ msg }}</div>{% when None %}{% endmatch %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
@@ -18,12 +18,12 @@
           {% if is_rtl %}(سابقاً: {{ old_name }}){% else %}(formerly: {{ old_name }}){% endif %}
         </span>
         {% when None %}{% endmatch %}
-        <span class="badge mono" style="font-size:0.78rem;">rev #{{ drive.current_revision }}</span>
-        <span class="badge" style="font-size:0.78rem;">{{ user_role }}</span>
+        <span class="badge mono" style="font-size:var(--fs-sm);">rev #{{ drive.current_revision }}</span>
+        <span class="badge" style="font-size:var(--fs-sm);">{{ user_role }}</span>
         {% if drive.preview_only %}<span class="badge badge-pin">👁 Preview-Only</span>{% endif %}
       </h2>
       {% if !drive.description.is_empty() %}
-      <p style="margin:0.25rem 0 0;color:var(--muted);font-size:0.88rem;">{{ drive.description }}</p>
+      <p style="margin:0.25rem 0 0;color:var(--muted);font-size:var(--fs-base);">{{ drive.description }}</p>
       {% endif %}
     </div>
     <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
@@ -52,9 +52,9 @@
         <summary class="btn btn-secondary btn-sm" style="list-style:none;">
           {% if is_rtl %}تغيير اسم المجلد{% else %}Rename Drive{% endif %}
         </summary>
-        <form method="post" action="/drives/{{ drive.id }}/rename" style="display:flex;gap:0.35rem;margin-top:0.35rem;">
+        <form method="post" action="/drives/{{ drive.id }}/rename" style="display:flex;gap:0.35rem;margin-top: var(--space-1);">
           <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
-          <input type="text" name="name" value="{{ drive.name }}" required maxlength="80" style="width:165px;padding:0.25rem 0.45rem;font-size:0.82rem;">
+          <input type="text" name="name" value="{{ drive.name }}" required maxlength="80" style="width:165px;padding:0.25rem 0.45rem;font-size:var(--fs-sm);">
           <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}حفظ{% else %}Save{% endif %}</button>
         </form>
       </details>
@@ -75,12 +75,12 @@
   </div>
 
   <!-- Breadcrumbs -->
-  <div style="margin-top:0.9rem;padding:0.45rem 0.75rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:0.88rem;display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+  <div style="margin-top: var(--space-4);padding:0.45rem 0.75rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:var(--fs-base);display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
     <a href="/drives/{{ drive.id }}" style="font-weight:600;">
       🏠 {{ drive.name }}
       {% match drive.previous_name %}
       {% when Some with (old_name) %}
-      <span style="color:var(--muted);font-weight:400;font-size:0.8rem;">
+      <span style="color:var(--muted);font-weight:400;font-size:var(--fs-sm);">
         ({% if is_rtl %}سابقاً{% else %}formerly{% endif %}: {{ old_name }})
       </span>
       {% when None %}{% endmatch %}
@@ -91,7 +91,7 @@
       {% if bc.has_password %}🔒 {% endif %}{{ bc.name }}
       {% match bc.previous_name %}
       {% when Some with (old_name) %}
-      <span style="color:var(--muted);font-weight:400;font-size:0.8rem;">
+      <span style="color:var(--muted);font-weight:400;font-size:var(--fs-sm);">
         ({% if is_rtl %}سابقاً{% else %}formerly{% endif %}: {{ old_name }})
       </span>
       {% when None %}{% endmatch %}
@@ -100,14 +100,14 @@
   </div>
 
   <!-- Drive Toolbar: Quota Bar + Download ZIP + Recycle Bin -->
-  <div style="display:flex;flex-wrap:wrap;gap:0.65rem;align-items:center;justify-content:space-between;margin-top:0.75rem;padding-top:0.65rem;border-top:1px solid var(--border);">
+  <div style="display:flex;flex-wrap:wrap;gap:0.65rem;align-items:center;justify-content:space-between;margin-top: var(--space-3);padding-top: var(--space-3);border-top:1px solid var(--border);">
     <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
       <span class="badge mono">
         {% if is_rtl %}المستخدم:{% else %}Used:{% endif %} {{ used_size_display }}
         {% match quota_size_display %}{% when Some with (q) %} / {{ q }} ({{ quota_pct }}%){% when None %}{% endmatch %}
       </span>
       {% if quota_size_display.is_some() %}
-      <div style="width:140px;height:8px;background:#e2ddd3;border-radius:999px;overflow:hidden;">
+      <div style="width:140px;height:8px;background:#e2ddd3;border-radius:var(--radius-pill);overflow:hidden;">
         <div style="height:100%;width:{{ quota_pct }}%;background:{% if quota_pct >= 90 %}var(--danger){% else %}var(--primary){% endif %};"></div>
       </div>
       {% endif %}
@@ -128,10 +128,10 @@
 </div>
 
 {% if can_mkdir || can_upload %}
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem;margin-bottom:1rem;">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem;margin-bottom: var(--space-4);">
   {% if can_mkdir %}
-  <div class="card" style="margin-bottom:0;">
-    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}مجلد فرعي جديد (مع PIN اختياري){% else %}New Subfolder (Optional PIN){% endif %}</h3>
+  <div class="card" style="margin-bottom: 0;">
+    <h3 style="margin-top: 0;font-size:var(--fs-md);">{% if is_rtl %}مجلد فرعي جديد (مع PIN اختياري){% else %}New Subfolder (Optional PIN){% endif %}</h3>
     <form method="post" action="/drives/{{ drive.id }}/mkdir" style="display:flex;flex-direction:column;gap:0.5rem;">
       <input type="hidden" name="parent_id" value="{{ current_folder_id }}">
       <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
@@ -146,8 +146,8 @@
   {% endif %}
 
   {% if can_upload %}
-  <div class="card" style="margin-bottom:0;">
-    <h3 style="margin-top:0;font-size:1rem;">{% if is_rtl %}رفع ملفات أو مجلد كامل (يدعم السحب والإفلات){% else %}Upload Files or Entire Folder (Drag &amp; Drop){% endif %}</h3>
+  <div class="card" style="margin-bottom: 0;">
+    <h3 style="margin-top: 0;font-size:var(--fs-md);">{% if is_rtl %}رفع ملفات أو مجلد كامل (يدعم السحب والإفلات){% else %}Upload Files or Entire Folder (Drag &amp; Drop){% endif %}</h3>
     <form method="post" action="/drives/{{ drive.id }}/upload" enctype="multipart/form-data" id="drive-upload-form" data-upload-progress="true" data-max-upload-mb="{{ max_upload_mb }}">
       <input type="hidden" name="folder_id" value="{{ current_folder_id }}">
       <div id="dropzone" style="border:2px dashed var(--border);padding:0.75rem;border-radius:var(--radius);background:var(--surface-2);text-align:center;cursor:pointer;">
@@ -158,12 +158,12 @@
             <input type="file" name="files" id="drive-folder-input" webkitdirectory directory multiple style="display:none;" onchange="if(this.files.length){ document.getElementById('drive-folder-count').textContent = this.files.length + ' {% if is_rtl %}ملف محدد{% else %}files selected{% endif %}'; }">
           </label>
         </div>
-        <div id="drive-folder-count" class="mono" style="font-size:0.78rem;color:var(--primary);margin-top:0.25rem;font-weight:700;"></div>
-        <div style="font-size:0.8rem;color:var(--muted);margin-top:0.35rem;">
+        <div id="drive-folder-count" class="mono" style="font-size:var(--fs-sm);color:var(--primary);margin-top: var(--space-1);font-weight:700;"></div>
+        <div style="font-size:var(--fs-sm);color:var(--muted);margin-top: var(--space-1);">
           {% if is_rtl %}رفع ملف بنفس الاسم ينشئ إصداراً جديداً تلقائياً (v2, v3...). الفيديوهات بدون حد للحجم، وملفات .exe تُحفظ في الحجر الأمني المشفّر.{% else %}Duplicate filename creates a new version (v2, v3...). Videos have no size limit; .exe files are encrypted &amp; quarantined.{% endif %}
         </div>
       </div>
-      <div style="margin-top:0.6rem;text-align:end;">
+      <div style="margin-top: var(--space-2);text-align:end;">
         <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}تشفير ورفع{% else %}Encrypt & Upload{% endif %}</button>
       </div>
     </form>
@@ -174,14 +174,16 @@
 
 <div id="live-drive-contents" data-live-refresh
      hx-get="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}"
-     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')]"
+     hx-trigger="refreshNow, every 30s"
      hx-select="#live-drive-contents"
      hx-target="#live-drive-contents"
      hx-swap="outerHTML"
+     hx-indicator="#drive-refresh-indicator"
      hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
 <div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom: var(--space-3);">
     <h3 style="margin:0;">{% if is_rtl %}محتويات المجلد{% else %}Contents{% endif %}</h3>
+    <span id="drive-refresh-indicator" class="htmx-indicator muted" aria-hidden="true" style="font-size:var(--fs-sm);">{% if is_rtl %}جارٍ التحديث…{% else %}Refreshing…{% endif %}</span>
     {% if can_download && !files.is_empty() %}
     <form id="zip-selected-form" method="post" action="/drives/{{ drive.id }}/download-zip" style="margin:0;display:flex;align-items:center;gap:0.45rem;">
       <input type="hidden" name="file_ids" id="zip-selected-ids">
@@ -248,9 +250,9 @@
                 <summary class="btn btn-secondary btn-sm" style="list-style:none;">
                   {% if is_rtl %}تغيير الاسم{% else %}Rename{% endif %}
                 </summary>
-                <form method="post" action="/drives/{{ drive.id }}/folder/{{ fld.id }}/rename" style="display:flex;gap:0.3rem;margin-top:0.35rem;">
+                <form method="post" action="/drives/{{ drive.id }}/folder/{{ fld.id }}/rename" style="display:flex;gap:0.3rem;margin-top: var(--space-1);">
                   <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
-                  <input type="text" name="name" value="{{ fld.name }}" required maxlength="80" style="width:140px;padding:0.25rem 0.4rem;font-size:0.82rem;">
+                  <input type="text" name="name" value="{{ fld.name }}" required maxlength="80" style="width:140px;padding:0.25rem 0.4rem;font-size:var(--fs-sm);">
                   <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}حفظ{% else %}Save{% endif %}</button>
                 </form>
               </details>
@@ -286,16 +288,16 @@
               {% endif %}
             </div>
             {% if !f.security_flags.is_empty() %}
-            <div style="font-size:0.76rem;color:#b91c1c;font-weight:400;margin-top:0.15rem;">⚠ {{ f.display_security_flags(is_rtl) }}</div>
+            <div style="font-size:var(--fs-sm);color:#b91c1c;font-weight:400;margin-top: 0.15rem;">⚠ {{ f.display_security_flags(is_rtl) }}</div>
             {% endif %}
           </td>
           <td>
             <a class="badge mono" href="/drives/{{ drive.id }}/files/{{ f.id }}/versions" title="{% if is_rtl %}عرض سجل الإصدارات{% else %}View version history{% endif %}">v{{ f.current_version }}</a>
-            <span style="font-size:0.78rem;color:var(--muted);">{{ f.mime_type }}</span>
+            <span style="font-size:var(--fs-sm);color:var(--muted);">{{ f.mime_type }}</span>
           </td>
-          <td class="mono" style="font-size:0.84rem;">{{ f.size_display }}</td>
-          <td style="font-size:0.84rem;">{{ f.uploaded_by_name }}</td>
-          <td class="mono" style="font-size:0.84rem;">{{ f.download_count }} / {{ f.preview_count }}</td>
+          <td class="mono" style="font-size:var(--fs-base);">{{ f.size_display }}</td>
+          <td style="font-size:var(--fs-base);">{{ f.uploaded_by_name }}</td>
+          <td class="mono" style="font-size:var(--fs-base);">{{ f.download_count }} / {{ f.preview_count }}</td>
           <td>
             <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
               <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}/files/{{ f.id }}/preview">
@@ -330,9 +332,9 @@
                 <summary class="btn btn-secondary btn-sm" style="list-style:none;">
                   {% if is_rtl %}نقل{% else %}Move{% endif %}
                 </summary>
-                <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/move" style="display:flex;gap:0.3rem;margin-top:0.35rem;align-items:center;">
+                <form method="post" action="/drives/{{ drive.id }}/files/{{ f.id }}/move" style="display:flex;gap:0.3rem;margin-top: var(--space-1);align-items:center;">
                   <input type="hidden" name="return_to" value="{% if current_folder_id.is_empty() %}/drives/{{ drive.id }}{% else %}/drives/{{ drive.id }}/folder/{{ current_folder_id }}{% endif %}">
-                  <select name="dest_folder_id" style="width:150px;padding:0.2rem 0.35rem;font-size:0.8rem;">
+                  <select name="dest_folder_id" style="width:150px;padding:0.2rem 0.35rem;font-size:var(--fs-sm);">
                     <option value="">🏠 {% if is_rtl %}الجذر{% else %}Drive Root{% endif %}</option>
                     {% for opt in all_folders %}
                     <option value="{{ opt.id }}">{{ opt.path_label }}</option>
@@ -358,7 +360,7 @@
 </div>
 
 <div class="card">
-  <h3 style="margin-top:0;">{% if is_rtl %}سجل نشاط المجلد{% else %}Drive Activity Timeline{% endif %}</h3>
+  <h3 style="margin-top: 0;">{% if is_rtl %}سجل نشاط المجلد{% else %}Drive Activity Timeline{% endif %}</h3>
   {% if events.is_empty() %}
   <p style="color:var(--muted);margin:0;">{% if is_rtl %}لا توجد أحداث بعد.{% else %}No activity recorded yet.{% endif %}</p>
   {% else %}
@@ -376,11 +378,11 @@
       <tbody>
         {% for ev in events %}
         <tr>
-          <td class="mono" style="font-size:0.82rem;">#{{ ev.revision_num }}</td>
-          <td><span class="badge mono" style="font-size:0.75rem;">{{ ev.action }}</span></td>
-          <td style="font-size:0.84rem;">{{ ev.actor_name }}</td>
-          <td style="font-size:0.84rem;">{{ ev.details }}</td>
-          <td class="mono" style="font-size:0.78rem;color:var(--muted);">{{ ev.created_at }}</td>
+          <td class="mono" style="font-size:var(--fs-sm);">#{{ ev.revision_num }}</td>
+          <td><span class="badge mono" style="font-size:var(--fs-xs);">{{ ev.action }}</span></td>
+          <td style="font-size:var(--fs-base);">{{ ev.actor_name }}</td>
+          <td style="font-size:var(--fs-base);">{{ ev.details }}</td>
+          <td class="mono" style="font-size:var(--fs-sm);color:var(--muted);">{{ ev.created_at }}</td>
         </tr>
         {% endfor %}
       </tbody>

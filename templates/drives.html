@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}المجلدات المشتركة — FileDrop{% else %}Shared Drives — FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}المجلدات المشتركة — خزنة الملفات الآمنة{% else %}Shared Drives — FileDrop{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}المجلدات المشتركة الآمنة{% else %}Shared Drives{% endif %}{% endblock %}
 {% block content %}
 
 {% match flash_ok %}
-{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% when None %}{% endmatch %}
 {% match flash_err %}
-{% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-error" role="alert">{{ msg }}</div>{% when None %}{% endmatch %}
 
 <div id="live-drives-list" class="card card-accent-blue" data-live-refresh
      hx-get="/drives"
-     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible' && !this.querySelector('details[open], input:focus')]"
+     hx-trigger="refreshNow, every 30s"
      hx-select="#live-drives-list"
      hx-target="#live-drives-list"
      hx-swap="outerHTML"
      hx-headers='{"X-State-Ver": "{{ state_ver }}"}'>
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:1rem;">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom: var(--space-4);">
     <div style="display:flex;align-items:center;gap:0.65rem;">
       <span class="icon-badge-blue" aria-hidden="true">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
       </span>
       <div>
         <h2 style="margin:0;border:none;padding:0;">{% if is_rtl %}المجلدات المشتركة الآمنة{% else %}Encrypted Shared Drives{% endif %}</h2>
-        <p style="margin:0.15rem 0 0;color:var(--muted);font-size:0.86rem;">
+        <p style="margin:0.15rem 0 0;color:var(--muted);font-size:var(--fs-base);">
           {% if is_rtl %}مساحات عمل مشفرة بين الأقسام مع تحكم بالصلاحيات وسجل نشاط وإصدارات تلقائية.{% else %}Multi-department encrypted workspaces with role-based access, subfolders, and automatic file versioning.{% endif %}
         </p>
       </div>
@@ -63,15 +63,15 @@
               {% if d.is_locked %}<span class="badge badge-revoked">LOCKED</span>{% endif %}
             </div>
             {% if !d.description.is_empty() %}
-            <div style="font-size:0.82rem;color:var(--muted);">{{ d.description }}</div>
+            <div style="font-size:var(--fs-sm);color:var(--muted);">{{ d.description }}</div>
             {% endif %}
           </td>
-          <td style="font-size:0.84rem;">
+          <td style="font-size:var(--fs-base);">
             {% if d.departments_summary.is_empty() %}-{% else %}{{ d.departments_summary }}{% endif %}
           </td>
           <td><span class="badge">{{ d.user_role }}</span></td>
-          <td class="mono" style="font-size:0.84rem;">{{ d.file_count }} / {{ d.size_display }}</td>
-          <td class="mono" style="font-size:0.84rem;">rev #{{ d.current_revision }}</td>
+          <td class="mono" style="font-size:var(--fs-base);">{{ d.file_count }} / {{ d.size_display }}</td>
+          <td class="mono" style="font-size:var(--fs-base);">rev #{{ d.current_revision }}</td>
           <td>
             <div style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
               <a class="btn btn-primary btn-sm" href="/drives/{{ d.id }}">
@@ -82,9 +82,9 @@
                 <summary class="btn btn-secondary btn-sm" style="list-style:none;">
                   {% if is_rtl %}تغيير الاسم{% else %}Rename{% endif %}
                 </summary>
-                <form method="post" action="/drives/{{ d.id }}/rename" style="display:flex;gap:0.3rem;margin-top:0.35rem;">
+                <form method="post" action="/drives/{{ d.id }}/rename" style="display:flex;gap:0.3rem;margin-top: var(--space-1);">
                   <input type="hidden" name="return_to" value="/drives">
-                  <input type="text" name="name" value="{{ d.name }}" required maxlength="80" style="width:150px;padding:0.25rem 0.4rem;font-size:0.82rem;">
+                  <input type="text" name="name" value="{{ d.name }}" required maxlength="80" style="width:150px;padding:0.25rem 0.4rem;font-size:var(--fs-sm);">
                   <button type="submit" class="btn btn-primary btn-sm">{% if is_rtl %}حفظ{% else %}Save{% endif %}</button>
                 </form>
               </details>
@@ -108,7 +108,7 @@
 
 {% if can_create %}
 <div class="card">
-  <h3 style="margin-top:0;">{% if is_rtl %}إنشاء مجلد مشترك جديد{% else %}Create New Shared Drive{% endif %}</h3>
+  <h3 style="margin-top: 0;">{% if is_rtl %}إنشاء مجلد مشترك جديد{% else %}Create New Shared Drive{% endif %}</h3>
   <form method="post" action="/drives" onsubmit="syncSelectedDriveDepts()">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.85rem;">
       <div class="form-group">
@@ -138,11 +138,11 @@
       </div>
     </div>
 
-    <div class="form-group" style="margin-top:0.75rem;">
+    <div class="form-group" style="margin-top: var(--space-3);">
       <label>{% if is_rtl %}الأقسام المصرح لها (اختر قسماً أو أكثر){% else %}Authorized Departments (select one or more){% endif %}</label>
-      <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.35rem;">
+      <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top: var(--space-1);">
         {% for dept in departments %}
-        <label style="display:inline-flex;align-items:center;gap:0.35rem;background:var(--surface-2);border:1px solid var(--border);padding:0.25rem 0.6rem;border-radius:var(--radius);font-size:0.86rem;cursor:pointer;">
+        <label style="display:inline-flex;align-items:center;gap:0.35rem;background:var(--surface-2);border:1px solid var(--border);padding:0.25rem 0.6rem;border-radius:var(--radius);font-size:var(--fs-base);cursor:pointer;">
           <input type="checkbox" class="drive-dept-cb" value="{{ dept }}"> {{ dept }}
         </label>
         {% endfor %}
@@ -150,8 +150,8 @@
       <input type="hidden" name="departments" id="drive-depts-hidden">
     </div>
 
-    <div style="margin-top:0.75rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
-      <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:0.88rem;cursor:pointer;">
+    <div style="margin-top: var(--space-3);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+      <label style="display:inline-flex;align-items:center;gap:0.45rem;font-size:var(--fs-base);cursor:pointer;">
         <input type="checkbox" name="preview_only" value="1">
         {% if is_rtl %}وضع المعاينة فقط للمستخدمين ذوي صلاحية القراءة (منع التنزيل المباشر){% else %}Preview-Only mode for Read-Only users (block raw download){% endif %}
       </label>

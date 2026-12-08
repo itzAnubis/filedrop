@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}سلة المحذوفات - {{ drive.name }}{% else %}Recycle Bin - {{ drive.name }}{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}سلة المحذوفات — {{ drive.name }}{% else %}Recycle Bin — {{ drive.name }}{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}سلة المحذوفات - {{ drive.name }}{% else %}Recycle Bin — {{ drive.name }}{% endif %}{% endblock %}
 
 {% block content %}
@@ -14,8 +14,8 @@
     <a class="btn btn-secondary btn-sm" href="/drives/{{ drive.id }}">{% if is_rtl %}العودة للمجلد المشترك{% else %}← Back to Drive{% endif %}</a>
   </div>
 
-  {% match flash_ok %}{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
-  {% match flash_err %}{% when Some with (err) %}<div class="alert alert-error">{{ err }}</div>{% when None %}{% endmatch %}
+  {% match flash_ok %}{% when Some with (msg) %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% when None %}{% endmatch %}
+  {% match flash_err %}{% when Some with (err) %}<div class="alert alert-error" role="alert">{{ err }}</div>{% when None %}{% endmatch %}
 
   {% if trash_folders.is_empty() && trash_files.is_empty() %}
   <p class="muted">{% if is_rtl %}سلة المحذوفات فارغة.{% else %}Recycle Bin is empty.{% endif %}</p>

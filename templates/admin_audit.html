@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}سجل التدقيق - FileDrop{% else %}Audit Log - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}سجل التدقيق — خزنة الملفات الآمنة{% else %}Audit Log — FileDrop{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}سجل التدقيق الأمني{% else %}Security Audit Ledger{% endif %}{% endblock %}
 
 {% block content %}
@@ -50,22 +50,22 @@
   </div>
 
   {% if chain_ok %}
-  <div class="alert alert-ok">
+  <div class="alert alert-ok" role="status">
     ✅ {% if is_rtl %}سلسلة التجزئة (SHA-256) سليمة 100% — تم التحقق من{% else %}Hash Chain Integrity Verified —{% endif %} {{ verified_count }} {% if is_rtl %}سجل{% else %}events verified{% endif %}
   </div>
   {% else %}
-  <div class="alert alert-error">
+  <div class="alert alert-error" role="alert">
     🚨 {% if is_rtl %}تحذير حرج: تم اكتشاف تلاعب في سلسلة التدقيق عند السجل رقم{% else %}CRITICAL: Audit hash chain broken at log ID{% endif %} {{ corrupt_id }}
   </div>
   {% endif %}
 
-  <form method="get" action="/admin/audit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.65rem;align-items:end;margin-bottom:0.95rem;background:var(--bg);padding:0.75rem;border-radius:10px;border:1px solid var(--border);">
+  <form method="get" action="/admin/audit" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.65rem;align-items:end;margin-bottom: var(--space-4);background:var(--bg);padding:0.75rem;border-radius:var(--radius-sm);border:1px solid var(--border);">
     <div class="form-group" style="margin:0;">
-      <label for="audit-q" style="font-size:0.78rem;">{% if is_rtl %}بحث (مستخدم، IP، ملف، تفاصيل){% else %}Search (user, IP, transfer, details){% endif %}</label>
+      <label for="audit-q" style="font-size:var(--fs-sm);">{% if is_rtl %}بحث (مستخدم، IP، ملف، تفاصيل){% else %}Search (user, IP, transfer, details){% endif %}</label>
       <input id="audit-q" name="q" type="search" value="{{ search_q }}" placeholder="{% if is_rtl %}مثال: admin أو 192.168...{% else %}e.g. admin or 192.168...{% endif %}">
     </div>
     <div class="form-group" style="margin:0;">
-      <label for="action" style="font-size:0.78rem;">{% if is_rtl %}الإجراء{% else %}Action{% endif %}</label>
+      <label for="action" style="font-size:var(--fs-sm);">{% if is_rtl %}الإجراء{% else %}Action{% endif %}</label>
       <select id="action" name="action">
         <option value="">{% if is_rtl %}الكل{% else %}All Actions{% endif %}</option>
         <option value="UPLOAD" {% if selected_action == "UPLOAD" %}selected{% endif %}>UPLOAD</option>
@@ -80,15 +80,15 @@
       </select>
     </div>
     <div class="form-group" style="margin:0;">
-      <label for="audit-from" style="font-size:0.78rem;">{% if is_rtl %}من تاريخ{% else %}From Date{% endif %}</label>
+      <label for="audit-from" style="font-size:var(--fs-sm);">{% if is_rtl %}من تاريخ{% else %}From Date{% endif %}</label>
       <input id="audit-from" name="from" type="date" value="{{ from_date }}">
     </div>
     <div class="form-group" style="margin:0;">
-      <label for="audit-to" style="font-size:0.78rem;">{% if is_rtl %}إلى تاريخ{% else %}To Date{% endif %}</label>
+      <label for="audit-to" style="font-size:var(--fs-sm);">{% if is_rtl %}إلى تاريخ{% else %}To Date{% endif %}</label>
       <input id="audit-to" name="to" type="date" value="{{ to_date }}">
     </div>
     <div class="form-group" style="margin:0;">
-      <label for="audit-per-page" style="font-size:0.78rem;">{% if is_rtl %}لكل صفحة{% else %}Per Page{% endif %}</label>
+      <label for="audit-per-page" style="font-size:var(--fs-sm);">{% if is_rtl %}لكل صفحة{% else %}Per Page{% endif %}</label>
       <select id="audit-per-page" name="per_page">
         <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
         <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
@@ -104,16 +104,17 @@
 
   <div class="table-wrap">
     <table id="audit-table">
+      <caption class="sr-only">{% if is_rtl %}سجل التدقيق{% else %}Audit log{% endif %}</caption>
       <thead>
         <tr>
-          <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
-          <th>{% if is_rtl %}الوقت{% else %}Timestamp{% endif %}</th>
-          <th>{% if is_rtl %}الإجراء{% else %}Action{% endif %}</th>
-          <th>{% if is_rtl %}المستخدم{% else %}Actor{% endif %}</th>
-          <th>IP / MAC</th>
-          <th>{% if is_rtl %}الملف / المعرف{% else %}Transfer ID{% endif %}</th>
-          <th>{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</th>
-          <th>{% if is_rtl %}تجزئة السجل{% else %}Row Hash{% endif %}</th>
+          <th scope="col">{% if is_rtl %}م{% else %}ID{% endif %}</th>
+          <th scope="col">{% if is_rtl %}الوقت{% else %}Timestamp{% endif %}</th>
+          <th scope="col">{% if is_rtl %}الإجراء{% else %}Action{% endif %}</th>
+          <th scope="col">{% if is_rtl %}المستخدم{% else %}Actor{% endif %}</th>
+          <th scope="col">IP / MAC</th>
+          <th scope="col">{% if is_rtl %}الملف / المعرف{% else %}Transfer ID{% endif %}</th>
+          <th scope="col">{% if is_rtl %}التفاصيل{% else %}Details{% endif %}</th>
+          <th scope="col">{% if is_rtl %}تجزئة السجل{% else %}Row Hash{% endif %}</th>
         </tr>
       </thead>
       <tbody>
@@ -126,14 +127,14 @@
         {% else %}
         {% for log in logs %}
         <tr>
-          <td class="mono">{{ log.id }}</td>
+          <td class="mono num">{{ log.id }}</td>
           <td class="mono">{{ log.created_at }}</td>
           <td><span class="badge badge-pin">{{ log.action }}</span></td>
           <td class="mono">{% match log.actor_username %}{% when Some with (name) %}{{ name }}{% when None %}{% if is_rtl %}النظام{% else %}SYSTEM{% endif %}{% endmatch %}</td>
           <td class="mono">
             {{ log.actor_ip }}
             {% match log.actor_mac %}
-            {% when Some with (mac) %}<br><span class="muted" style="font-size:0.76rem;">{{ mac }}</span>{% when None %}{% endmatch %}
+            {% when Some with (mac) %}<br><span class="muted" style="font-size:var(--fs-sm);">{{ mac }}</span>{% when None %}{% endmatch %}
           </td>
           <td class="mono">{{ log.transfer_id }}</td>
           <td>{{ log.details }}</td>
@@ -146,8 +147,8 @@
   </div>
 
   {% if total_pages > 1 %}
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;flex-wrap:wrap;gap:0.5rem;">
-    <span class="muted mono" style="font-size:0.84rem;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top: var(--space-4);flex-wrap:wrap;gap:0.5rem;">
+    <span class="muted mono" style="font-size:var(--fs-base);">
       {% if is_rtl %}صفحة {{ page }} من {{ total_pages }} (إجمالي {{ total_count }} سجل){% else %}Page {{ page }} of {{ total_pages }} ({{ total_count }} total){% endif %}
     </span>
     <div style="display:flex;gap:0.4rem;">

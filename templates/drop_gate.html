@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{{ info.original_filename }} - FileDrop{% endblock %}
+{% block title %}{{ info.original_filename }} — FileDrop{% endblock %}
 
 {% block content %}
 <div id="live-drop-gate" data-live-refresh
      hx-get="/d/{{ info.id }}"
-     hx-trigger="refreshNow, every 30s [document.visibilityState === 'visible' && !this.querySelector('input:focus')]"
+     hx-trigger="refreshNow, every 30s"
      hx-select="#live-drop-gate"
      hx-target="#live-drop-gate"
      hx-swap="outerHTML"
@@ -20,24 +20,24 @@
 
   {% match flash_ok %}
   {% when Some with (msg) %}
-  <div class="alert alert-ok">{{ msg }}</div>
+  <div class="alert alert-ok" role="status">{{ msg }}</div>
   {% when None %}
   {% endmatch %}
 
   {% match flash_err %}
   {% when Some with (err) %}
-  <div class="alert alert-error">{{ err }}</div>
+  <div class="alert alert-error" role="alert">{{ err }}</div>
   {% when None %}
   {% endmatch %}
 
   {% match error %}
   {% when Some with (err) %}
-  <div class="alert alert-error">{{ err }}</div>
+  <div class="alert alert-error" role="alert">{{ err }}</div>
   {% when None %}
   {% endmatch %}
 
   {% if info.is_quarantined || info.security_status == "SUSPICIOUS" %}
-  <div class="alert alert-error" style="border-width:2px;">
+  <div class="alert alert-error" role="alert" style="border-width:2px;">
     <strong>
       {% if info.is_quarantined %}
         🔒 {% if is_rtl %}ملف في الحجر الأمني المشفّر{% else %}QUARANTINED FILE — DO NOT RUN BLINDLY{% endif %}
@@ -46,20 +46,20 @@
       {% endif %}
     </strong>
     {% if !info.security_flags.is_empty() %}
-    <div style="margin-top:0.35rem;font-size:0.88rem;">{{ info.display_security_flags(is_rtl) }}</div>
+    <div style="margin-top: var(--space-1);font-size:var(--fs-base);">{{ info.display_security_flags(is_rtl) }}</div>
     {% endif %}
-    <div style="margin-top:0.35rem;font-size:0.8rem;opacity:0.9;">
+    <div style="margin-top: var(--space-1);font-size:var(--fs-sm);opacity:0.9;">
       {% if is_rtl %}هذا الملف مخزن ومشفّر داخل الحجر الأمني ولم يتم تشغيله على الخادم. يرجى الفحص قبل الفتح على جهازك.{% else %}This file is stored encrypted on the server and is never executed on the host PC. Scan before opening locally.{% endif %}
     </div>
   </div>
   {% endif %}
 
-  <div style="margin-bottom:1.25rem;">
+  <div style="margin-bottom: var(--space-5);">
     <p><strong>{% if is_rtl %}رابط المشاركة القصير:{% else %}Short Share Link:{% endif %}</strong> <span class="short-link-box">/d/{{ info.id }}</span></p>
     <p><strong>{% if is_rtl %}اسم الملف:{% else %}Filename:{% endif %}</strong> {{ info.original_filename }}</p>
     <p>
       <strong>{% if is_rtl %}المرسل:{% else %}Sender:{% endif %}</strong> {{ info.sender_name }}
-      <span class="muted mono" style="font-size:0.84rem;">({{ info.sender_ip }}{% match info.sender_mac %}{% when Some with (mac) %} / {{ mac }}{% when None %}{% endmatch %})</span>
+      <span class="muted mono" style="font-size:var(--fs-base);">({{ info.sender_ip }}{% match info.sender_mac %}{% when Some with (mac) %} / {{ mac }}{% when None %}{% endmatch %})</span>
     </p>
     <p>
       <strong>{% if is_rtl %}نطاق الصلاحية:{% else %}Visibility Scope:{% endif %}</strong>
@@ -85,7 +85,7 @@
   </div>
 
   {% if unavailable_reason.is_some() %}
-    <div class="alert alert-error">{{ unavailable_reason.as_ref().unwrap() }}</div>
+    <div class="alert alert-error" role="alert">{{ unavailable_reason.as_ref().unwrap() }}</div>
   {% else %}
     <form method="post" action="/d/{{ info.id }}/download" onsubmit="setTimeout(() => { const el = document.getElementById('live-drop-gate'); if (el && window.htmx) htmx.trigger(el, 'refreshNow'); }, 800)">
       {% match current_user %}
@@ -104,7 +104,7 @@
     </form>
   {% endif %}
 
-  <div style="margin-top:1rem;">
+  <div style="margin-top: var(--space-4);">
     <a href="/">{% if is_rtl %}العودة إلى لوحة التحكم{% else %}Back to Dashboard{% endif %}</a>
   </div>
 </div>
@@ -133,14 +133,14 @@
           <span class="badge badge-active">{% if is_rtl %}الأصل{% else %}Original{% endif %}</span>
           {% endif %}
           <strong>{{ item.sender_name }}</strong>
-          <span class="muted mono" style="font-size:0.8rem;">({{ item.sender_username }})</span>
+          <span class="muted mono" style="font-size:var(--fs-sm);">({{ item.sender_username }})</span>
         </div>
-        <span class="muted mono" style="font-size:0.78rem;">{{ item.created_at }}</span>
+        <span class="muted mono" style="font-size:var(--fs-sm);">{{ item.created_at }}</span>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
         <div>
           <strong>{{ item.original_filename }}</strong>
-          <span class="muted mono" style="font-size:0.82rem;">({{ item.display_size(is_rtl) }})</span>
+          <span class="muted mono" style="font-size:var(--fs-sm);">({{ item.display_size(is_rtl) }})</span>
           {% if item.id == info.id %}
           <span class="badge badge-active">{% if is_rtl %}الملف الحالي{% else %}Viewing Now{% endif %}</span>
           {% endif %}
@@ -174,7 +174,7 @@
       </span>
       <span>{% if is_rtl %}الرد بملف جديد في نفس السلسلة{% else %}Reply with a File (Continue Thread){% endif %}</span>
     </div>
-    <span class="muted mono" style="font-size:0.8rem;">{% if is_rtl %}رد على /d/{{ info.id }}{% else %}Replying to /d/{{ info.id }}{% endif %}</span>
+    <span class="muted mono" style="font-size:var(--fs-sm);">{% if is_rtl %}رد على /d/{{ info.id }}{% else %}Replying to /d/{{ info.id }}{% endif %}</span>
   </div>
 
   <form method="post" action="/d/{{ info.id }}/reply" enctype="multipart/form-data" data-upload-progress="true" data-max-upload-mb="{{ max_upload_mb }}">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}لوحة الإدارة والإحصائيات - FileDrop{% else %}Admin Board - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}لوحة الإدارة والإحصائيات — خزنة الملفات الآمنة{% else %}Admin Board — FileDrop{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}لوحة الإدارة والقيادة{% else %}Admin Command Board{% endif %}{% endblock %}
 
 {% block content %}
@@ -46,13 +46,13 @@
 
 {% match flash_ok %}
 {% when Some with (msg) %}
-<div class="alert alert-ok">{{ msg }}</div>
+<div class="alert alert-ok" role="status">{{ msg }}</div>
 {% when None %}
 {% endmatch %}
 
 {% match flash_err %}
 {% when Some with (err) %}
-<div class="alert alert-error">{{ err }}</div>
+<div class="alert alert-error" role="alert">{{ err }}</div>
 {% when None %}
 {% endmatch %}
 
@@ -144,7 +144,7 @@
 </div>
 
 <!-- Storage & Disk Usage Panel + Retention Purge -->
-<section class="card card-accent-blue" style="margin-bottom:1.25rem;">
+<section class="card card-accent-blue" style="margin-bottom: var(--space-5);">
   <div class="card-header-flex">
     <div class="card-header-title">
       <span class="icon-badge-blue" aria-hidden="true">
@@ -157,49 +157,49 @@
     </span>
   </div>
 
-  <div class="status-strip-grid" style="margin-bottom:1rem;">
+  <div class="status-strip-grid" style="margin-bottom: var(--space-4);">
     <div class="status-tile status-tile-emerald">
       <div class="status-tile-label">{% if is_rtl %}ملفات نشطة ({{ storage.active_count }}){% else %}Active Blobs ({{ storage.active_count }}){% endif %}</div>
-      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.active_bytes, is_rtl) }}</div>
+      <div class="status-tile-value mono" style="font-size:var(--fs-lg);">{{ storage.display_bytes(storage.active_bytes, is_rtl) }}</div>
     </div>
     <div class="status-tile status-tile-amber">
       <div class="status-tile-label">{% if is_rtl %}مؤرشفة ({{ storage.archived_count }}){% else %}Archived Blobs ({{ storage.archived_count }}){% endif %}</div>
-      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.archived_bytes, is_rtl) }}</div>
+      <div class="status-tile-value mono" style="font-size:var(--fs-lg);">{{ storage.display_bytes(storage.archived_bytes, is_rtl) }}</div>
     </div>
     <div class="status-tile status-tile-red">
       <div class="status-tile-label">{% if is_rtl %}محذوفة / ملغاة ({{ storage.deleted_count }}){% else %}Deleted / Revoked ({{ storage.deleted_count }}){% endif %}</div>
-      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.deleted_bytes, is_rtl) }}</div>
+      <div class="status-tile-value mono" style="font-size:var(--fs-lg);">{{ storage.display_bytes(storage.deleted_bytes, is_rtl) }}</div>
     </div>
     <div class="status-tile status-tile-sky">
       <div class="status-tile-label">{% if is_rtl %}المجلدات المشتركة{% else %}Shared Drives{% endif %}</div>
-      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.drive_bytes, is_rtl) }}</div>
+      <div class="status-tile-value mono" style="font-size:var(--fs-lg);">{{ storage.display_bytes(storage.drive_bytes, is_rtl) }}</div>
     </div>
     <div class="status-tile status-tile-purple">
       <div class="status-tile-label">{% if is_rtl %}مكتبة البرامج{% else %}Programs Library{% endif %}</div>
-      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.display_bytes(storage.program_bytes, is_rtl) }}</div>
+      <div class="status-tile-value mono" style="font-size:var(--fs-lg);">{{ storage.display_bytes(storage.program_bytes, is_rtl) }}</div>
     </div>
     <div class="status-tile status-tile-rose">
       <div class="status-tile-label">{% if is_rtl %}تم تنظيفها سابقاً{% else %}Purged Blobs{% endif %}</div>
-      <div class="status-tile-value mono" style="font-size:1.15rem;">{{ storage.purged_count }}</div>
+      <div class="status-tile-value mono" style="font-size:var(--fs-lg);">{{ storage.purged_count }}</div>
     </div>
   </div>
 
   {% if is_admin %}
   <form method="post" action="/admin/stats/purge-blobs"
         onsubmit="return confirm('{% if is_rtl %}هل أنت متأكد من حذف الملفات المشفرة القديمة من القرص؟ ستبقى سجلات التدقيق سليمة 100%.{% else %}Permanently remove matching encrypted blob files from disk? Audit logs and transfer history remain intact.{% endif %}')"
-        style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;background:var(--bg);padding:0.75rem 0.95rem;border-radius:10px;border:1px solid var(--border);">
+        style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;justify-content:space-between;background:var(--bg);padding:0.75rem 0.95rem;border-radius:var(--radius-sm);border:1px solid var(--border);">
     <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;">
-      <label for="older_than_days" style="margin:0;font-size:0.84rem;font-weight:700;">
+      <label for="older_than_days" style="margin:0;font-size:var(--fs-base);font-weight:700;">
         {% if is_rtl %}تنظيف الملفات المحذوفة/الملغاة الأقدم من (أيام):{% else %}Purge deleted/revoked blobs older than (days):{% endif %}
       </label>
       <input id="older_than_days" name="older_than_days" type="number" min="0" max="3650" value="30" style="width:90px;">
-      <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;font-size:0.83rem;cursor:pointer;">
+      <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;font-size:var(--fs-base);cursor:pointer;">
         <input type="checkbox" name="include_expired" value="1">
         <span>{% if is_rtl %}تضمين الملفات منتهية الصلاحية{% else %}Also include expired transfers{% endif %}</span>
       </label>
     </div>
     <div style="display:flex;align-items:center;gap:0.65rem;">
-      <span class="muted mono" style="font-size:0.8rem;">
+      <span class="muted mono" style="font-size:var(--fs-sm);">
         {% if is_rtl %}قابل للتنظيف حالياً: {{ storage.purgeable_count }} ({{ storage.display_bytes(storage.purgeable_bytes, is_rtl) }}){% else %}Eligible now: {{ storage.purgeable_count }} ({{ storage.display_bytes(storage.purgeable_bytes, is_rtl) }}){% endif %}
       </span>
       <button type="submit" class="btn btn-danger btn-sm">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}تسجيل الدخول - خزنة الملفات الآمنة{% else %}Login - FileDrop Vault{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}تسجيل الدخول — خزنة الملفات الآمنة{% else %}Login — FileDrop{% endif %}{% endblock %}
 
 {% block body %}
 <div class="login-shell">
@@ -31,7 +31,7 @@
 
     {% match error %}
     {% when Some with (err) %}
-    <div class="alert alert-error">{{ err }}</div>
+    <div class="alert alert-error" role="alert">{{ err }}</div>
     {% when None %}
     {% endmatch %}
 
@@ -54,7 +54,7 @@
         </div>
       </div>
 
-      <button type="submit" class="btn" style="width:100%;height:42px;font-size:0.95rem;margin-top:0.35rem;">
+      <button type="submit" class="btn" style="width:100%;height:42px;font-size:var(--fs-body);margin-top: var(--space-1);">
         {% if is_rtl %}دخول آمن{% else %}Sign In{% endif %}
       </button>
     </form>

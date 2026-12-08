@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}سجل الإصدارات - {{ file_name }}{% else %}Version History - {{ file_name }}{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}سجل الإصدارات — {{ file_name }}{% else %}Version History — {{ file_name }}{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}سجل إصدارات الملف{% else %}File Version History{% endif %}{% endblock %}
 
 {% block content %}
@@ -14,8 +14,8 @@
     <a class="btn btn-secondary btn-sm" href="{{ back_url }}">{% if is_rtl %}العودة للمجلد{% else %}← Back to Folder{% endif %}</a>
   </div>
 
-  {% match flash_ok %}{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
-  {% match flash_err %}{% when Some with (err) %}<div class="alert alert-error">{{ err }}</div>{% when None %}{% endmatch %}
+  {% match flash_ok %}{% when Some with (msg) %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% when None %}{% endmatch %}
+  {% match flash_err %}{% when Some with (err) %}<div class="alert alert-error" role="alert">{{ err }}</div>{% when None %}{% endmatch %}
 
   <div class="table-wrap">
     <table>

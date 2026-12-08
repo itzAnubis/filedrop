@@ -3,9 +3,9 @@
 {% block content %}
 
 {% match flash_ok %}
-{% when Some with (msg) %}<div class="alert alert-ok">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-ok" role="status">{{ msg }}</div>{% when None %}{% endmatch %}
 {% match flash_err %}
-{% when Some with (msg) %}<div class="alert alert-error">{{ msg }}</div>{% when None %}{% endmatch %}
+{% when Some with (msg) %}<div class="alert alert-error" role="alert">{{ msg }}</div>{% when None %}{% endmatch %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;">
@@ -15,7 +15,7 @@
         <span class="badge mono">v{{ file.version_num }}</span>
         <span class="badge mono">{{ size_display }}</span>
       </h2>
-      <div style="margin-top:0.35rem;font-size:0.84rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:0.65rem;">
+      <div style="margin-top: var(--space-1);font-size:var(--fs-base);color:var(--muted);display:flex;flex-wrap:wrap;gap:0.65rem;">
         <span>MIME: <code class="mono">{{ file.mime_type }}</code></span>
         <span>{% if is_rtl %}بواسطة:{% else %}Uploaded by:{% endif %} <strong>{{ file.uploaded_by_name }}</strong></span>
         <span class="mono">{{ file.created_at }}</span>
@@ -36,7 +36,7 @@
   </div>
 
   <!-- Breadcrumbs -->
-  <div style="margin-top:0.85rem;padding:0.4rem 0.7rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:0.84rem;display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
+  <div style="margin-top: var(--space-3);padding:0.4rem 0.7rem;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);font-size:var(--fs-base);display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;">
     <a href="/drives/{{ drive.id }}" style="font-weight:600;">
       🏠 {{ drive.name }}
       {% match drive.previous_name %}
@@ -58,12 +58,12 @@
     <span>{{ file.name }}</span>
   </div>
 
-  <div style="margin-top:0.7rem;font-size:0.78rem;color:var(--muted);">
+  <div style="margin-top: var(--space-3);font-size:var(--fs-sm);color:var(--muted);">
     SHA-256: <code class="mono" style="word-break:break-all;">{{ file.sha256_hash }}</code>
   </div>
 
   {% if file.is_quarantined || file.security_status == "SUSPICIOUS" %}
-  <div class="alert alert-error" style="margin-top:0.85rem;margin-bottom:0;">
+  <div class="alert alert-error" role="alert" style="margin-top: var(--space-3);margin-bottom: 0;">
     <strong>
       {% if file.is_quarantined %}
         🔒 {% if is_rtl %}ملف في الحجر الأمني المشفّر{% else %}QUARANTINED FILE — INLINE PREVIEW DISABLED{% endif %}
@@ -72,7 +72,7 @@
       {% endif %}
     </strong>
     {% if !file.security_flags.is_empty() %}
-    <div style="margin-top:0.3rem;font-size:0.86rem;">{{ file.display_security_flags(is_rtl) }}</div>
+    <div style="margin-top: var(--space-1);font-size:var(--fs-base);">{{ file.display_security_flags(is_rtl) }}</div>
     {% endif %}
   </div>
   {% endif %}
@@ -85,7 +85,7 @@
     </p>
   {% else if preview_kind == "text" %}
     {% if preview_truncated %}
-    <div class="alert alert-ok">
+    <div class="alert alert-ok" role="status">
       {% if is_rtl %}تم عرض أول 256 كيلوبايت من الملف للمعاينة السريعة.{% else %}Showing first 256 KB for fast in-browser preview.{% endif %}
     </div>
     {% endif %}

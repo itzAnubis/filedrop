@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if is_rtl %}إدارة المستخدمين - FileDrop{% else %}User Management - FileDrop{% endif %}{% endblock %}
+{% block title %}{% if is_rtl %}إدارة المستخدمين — خزنة الملفات الآمنة{% else %}User Management — FileDrop{% endif %}{% endblock %}
 {% block page_title %}{% if is_rtl %}إدارة المستخدمين والصلاحيات{% else %}User Management{% endif %}{% endblock %}
 
 {% block content %}
@@ -22,20 +22,20 @@
   </div>
 
   <div class="scope-actions" style="display:flex;flex-wrap:wrap;gap:0.45rem;align-items:center;">
-    <input type="search" id="user-quick-search" class="filter-input" oninput="filterUsersTable()" placeholder="{% if is_rtl %}بحث بالاسم أو القسم أو IP...{% else %}Search name, dept, IP...{% endif %}">
-    <select id="filter-dept" class="filter-input" style="width:auto;min-width:130px;" onchange="filterUsersTable()">
+    <input type="search" id="user-quick-search" class="filter-input" oninput="filterUsersTable()" aria-label="{% if is_rtl %}بحث بالاسم أو القسم أو IP{% else %}Search users{% endif %}" placeholder="{% if is_rtl %}بحث بالاسم أو القسم أو IP...{% else %}Search name, dept, IP...{% endif %}">
+    <select id="filter-dept" class="filter-input" style="width:auto;min-width:130px;" onchange="filterUsersTable()" aria-label="{% if is_rtl %}تصفية حسب القسم{% else %}Filter by department{% endif %}">
       <option value="">{% if is_rtl %}كل الأقسام{% else %}All Depts{% endif %}</option>
       {% for dept in departments %}
       <option value="{{ dept }}">{{ dept }}</option>
       {% endfor %}
     </select>
-    <select id="filter-role" class="filter-input" style="width:auto;min-width:110px;" onchange="filterUsersTable()">
+    <select id="filter-role" class="filter-input" style="width:auto;min-width:110px;" onchange="filterUsersTable()" aria-label="{% if is_rtl %}تصفية حسب الدور{% else %}Filter by role{% endif %}">
       <option value="">{% if is_rtl %}كل الأدوار{% else %}All Roles{% endif %}</option>
       <option value="admin">{% if is_rtl %}مدير النظام{% else %}admin{% endif %}</option>
       <option value="officer">{% if is_rtl %}ضابط{% else %}officer{% endif %}</option>
       <option value="user">{% if is_rtl %}مستخدم{% else %}user{% endif %}</option>
     </select>
-    <select id="filter-status" class="filter-input" style="width:auto;min-width:110px;" onchange="filterUsersTable()">
+    <select id="filter-status" class="filter-input" style="width:auto;min-width:110px;" onchange="filterUsersTable()" aria-label="{% if is_rtl %}تصفية حسب الحالة{% else %}Filter by status{% endif %}">
       <option value="">{% if is_rtl %}كل الحالات{% else %}All Status{% endif %}</option>
       <option value="active">{% if is_rtl %}نشط{% else %}Active{% endif %}</option>
       <option value="disabled">{% if is_rtl %}معطّل{% else %}Disabled{% endif %}</option>
@@ -45,13 +45,13 @@
 
 {% match flash_ok %}
 {% when Some with (msg) %}
-<div class="alert alert-ok">{{ msg }}</div>
+<div class="alert alert-ok" role="status">{{ msg }}</div>
 {% when None %}
 {% endmatch %}
 
 {% match flash_err %}
 {% when Some with (err) %}
-<div class="alert alert-error">{{ err }}</div>
+<div class="alert alert-error" role="alert">{{ err }}</div>
 {% when None %}
 {% endmatch %}
 
@@ -75,9 +75,9 @@
       </div>
       <div class="form-group">
         <label>{% if is_rtl %}الأقسام (يمكن اختيار أكثر من قسم){% else %}Departments (multi-select){% endif %}</label>
-        <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.35rem;">
+        <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top: var(--space-1);">
           {% for dept in departments %}
-          <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:8px;font-size:0.82rem;cursor:pointer;">
+          <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:8px;font-size:var(--fs-sm);cursor:pointer;">
             <input type="checkbox" class="create-dept-cb" value="{{ dept }}"> {{ dept }}
           </label>
           {% endfor %}
@@ -126,10 +126,10 @@
     </div>
 
     <!-- Bulk Actions Toolbar -->
-    <form id="bulk-users-form" method="post" action="/admin/users/bulk" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;justify-content:space-between;background:var(--bg);padding:0.55rem 0.75rem;border-radius:8px;border:1px solid var(--border);margin-bottom:0.75rem;">
+    <form id="bulk-users-form" method="post" action="/admin/users/bulk" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;justify-content:space-between;background:var(--bg);padding:0.55rem 0.75rem;border-radius:8px;border:1px solid var(--border);margin-bottom: var(--space-3);">
       <input type="hidden" name="user_ids" id="bulk-user-ids">
       <input type="hidden" name="action" id="bulk-action-input">
-      <span class="muted mono" style="font-size:0.82rem;">
+      <span class="muted mono" style="font-size:var(--fs-sm);">
         {% if is_rtl %}المحدد:{% else %}Selected:{% endif %} <strong id="bulk-selected-count">0</strong>
       </span>
       <div style="display:flex;gap:0.4rem;">
@@ -144,38 +144,39 @@
 
     <div class="table-wrap">
       <table id="users-table">
+        <caption class="sr-only">{% if is_rtl %}قائمة المستخدمين المسجلين{% else %}Registered users{% endif %}</caption>
         <thead>
           <tr>
-            <th style="width:32px;text-align:center;">
-              <input type="checkbox" id="select-all-users" onchange="toggleSelectAllUsers(this)" title="{% if is_rtl %}تحديد الكل{% else %}Select all visible{% endif %}">
+            <th scope="col" style="width:32px;text-align:center;">
+              <input type="checkbox" id="select-all-users" onchange="toggleSelectAllUsers(this)" aria-label="{% if is_rtl %}تحديد كل المستخدمين الظاهرين{% else %}Select all visible users{% endif %}" title="{% if is_rtl %}تحديد الكل{% else %}Select all visible{% endif %}">
             </th>
-            <th>{% if is_rtl %}م{% else %}ID{% endif %}</th>
-            <th>{% if is_rtl %}المستخدم{% else %}Username{% endif %}</th>
-            <th>{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
-            <th>{% if is_rtl %}الأقسام{% else %}Departments{% endif %}</th>
-            <th>{% if is_rtl %}الدور{% else %}Role{% endif %}</th>
-            <th>{% if is_rtl %}IP المحفوظ / المقيد{% else %}Saved / Bound IP{% endif %}</th>
-            <th>MAC</th>
-            <th>{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
-            <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+            <th scope="col">{% if is_rtl %}م{% else %}ID{% endif %}</th>
+            <th scope="col">{% if is_rtl %}المستخدم{% else %}Username{% endif %}</th>
+            <th scope="col">{% if is_rtl %}الاسم{% else %}Name{% endif %}</th>
+            <th scope="col">{% if is_rtl %}الأقسام{% else %}Departments{% endif %}</th>
+            <th scope="col">{% if is_rtl %}الدور{% else %}Role{% endif %}</th>
+            <th scope="col">{% if is_rtl %}IP المحفوظ / المقيد{% else %}Saved / Bound IP{% endif %}</th>
+            <th scope="col">MAC</th>
+            <th scope="col">{% if is_rtl %}الحالة{% else %}Status{% endif %}</th>
+            <th scope="col">{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
           </tr>
         </thead>
         <tbody>
           {% for u in users %}
           <tr data-depts="{{ u.department }}" data-role="{{ u.role }}" data-status="{% if u.is_active %}active{% else %}disabled{% endif %}">
             <td style="text-align:center;">
-              <input type="checkbox" class="user-row-cb" value="{{ u.id }}" onchange="updateBulkSelection()">
+              <input type="checkbox" class="user-row-cb" value="{{ u.id }}" aria-label="{% if is_rtl %}تحديد المستخدم {{ u.username }}{% else %}Select user {{ u.username }}{% endif %}" onchange="updateBulkSelection()">
             </td>
-            <td class="mono">{{ u.id }}</td>
+            <td class="mono num">{{ u.id }}</td>
             <td class="mono"><strong>{{ u.username }}</strong></td>
             <td>{{ u.full_name }}</td>
-            <td style="font-size:0.82rem;">{{ u.department }}</td>
+            <td style="font-size:var(--fs-sm);">{{ u.department }}</td>
             <td><span class="badge badge-gold">{{ u.role }}</span></td>
-            <td class="mono" style="font-size:0.8rem;">
+            <td class="mono" style="font-size:var(--fs-sm);">
               {% match u.last_ip %}{% when Some with (lip) %}<strong>{{ lip }}</strong>{% when None %}-{% endmatch %}
               {% match u.bound_ip %}{% when Some with (bip) %}<br><span class="muted">{% if is_rtl %}مقيد:{% else %}bound:{% endif %} {{ bip }}</span>{% when None %}{% endmatch %}
             </td>
-            <td class="mono" style="font-size:0.8rem;">{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}-{% endmatch %}</td>
+            <td class="mono" style="font-size:var(--fs-sm);">{% match u.mac_address %}{% when Some with (mac) %}{{ mac }}{% when None %}-{% endmatch %}</td>
             <td>
               {% if u.is_active %}
               <span class="badge badge-active">{% if is_rtl %}نشط{% else %}ACTIVE{% endif %}</span>
@@ -224,7 +225,7 @@
 </div>
 
 <!-- Department Management & Delete Department Panel -->
-<section class="card card-accent-gold" style="margin-top:1.25rem;">
+<section class="card card-accent-gold" style="margin-top: var(--space-5);">
   <div class="card-header-flex">
     <div class="card-header-title">
       <span class="icon-badge-gold" aria-hidden="true">
@@ -240,18 +241,19 @@
   {% else %}
   <div class="table-wrap">
     <table>
+      <caption class="sr-only">{% if is_rtl %}الأقسام وعدد المستخدمين{% else %}Departments and user counts{% endif %}</caption>
       <thead>
         <tr>
-          <th>{% if is_rtl %}اسم القسم{% else %}Department{% endif %}</th>
-          <th>{% if is_rtl %}عدد المستخدمين{% else %}Users{% endif %}</th>
-          <th>{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
+          <th scope="col">{% if is_rtl %}اسم القسم{% else %}Department{% endif %}</th>
+          <th scope="col">{% if is_rtl %}عدد المستخدمين{% else %}Users{% endif %}</th>
+          <th scope="col">{% if is_rtl %}إجراء{% else %}Action{% endif %}</th>
         </tr>
       </thead>
       <tbody>
         {% for d in dept_infos %}
         <tr>
           <td><strong>{{ d.name }}</strong></td>
-          <td class="mono">{{ d.user_count }}</td>
+          <td class="mono num">{{ d.user_count }}</td>
           <td>
             <div class="actions-row">
               <form method="post" action="/admin/departments/delete" style="margin:0;"
@@ -281,9 +283,9 @@
 </section>
 
 <!-- Edit User / Reset Password Panel -->
-<section class="card card-accent-gold" id="edit-user-card" style="display:none;margin-top:1rem;border:2px solid var(--primary);">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
-    <h2 style="margin:0;border:none;padding:0;">
+<section class="card card-accent-gold" id="edit-user-card" role="dialog" aria-labelledby="edit-user-heading" style="display:none;margin-top: var(--space-4);border:2px solid var(--primary);">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom: var(--space-3);">
+    <h2 id="edit-user-heading" style="margin:0;border:none;padding:0;">
       {% if is_rtl %}تعديل بيانات المستخدم:{% else %}Edit User:{% endif %}
       <span id="edit-username-label" class="mono"></span>
     </h2>
@@ -320,11 +322,11 @@
       </div>
     </div>
 
-    <div class="form-group" style="margin-top:0.5rem;">
+    <div class="form-group" style="margin-top: var(--space-2);">
       <label>{% if is_rtl %}الأقسام (يمكن اختيار أكثر من قسم){% else %}Departments (multi-select){% endif %}</label>
-      <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.35rem;">
+      <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top: var(--space-1);">
         {% for dept in departments %}
-        <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:8px;font-size:0.82rem;cursor:pointer;">
+        <label style="display:inline-flex;align-items:center;gap:0.3rem;background:var(--bg);border:1px solid var(--border);padding:0.2rem 0.55rem;border-radius:8px;font-size:var(--fs-sm);cursor:pointer;">
           <input type="checkbox" class="edit-dept-cb" value="{{ dept }}"> {{ dept }}
         </label>
         {% endfor %}
@@ -384,7 +386,36 @@ function filterUsersTable() {
   const selectAll = document.getElementById('select-all-users');
   if (selectAll) selectAll.checked = false;
   updateBulkSelection();
+  syncUserFiltersToUrl();
 }
+
+const USER_FILTER_FIELDS = { q: 'user-quick-search', dept: 'filter-dept', role: 'filter-role', status: 'filter-status' };
+
+function syncUserFiltersToUrl() {
+  const params = new URLSearchParams(window.location.search);
+  Object.entries(USER_FILTER_FIELDS).forEach(([key, id]) => {
+    const value = (document.getElementById(id)?.value || '').trim();
+    if (value) params.set(key, value);
+    else params.delete(key);
+  });
+  const qs = params.toString();
+  window.history.replaceState(null, '', qs ? window.location.pathname + '?' + qs : window.location.pathname);
+}
+
+// Restore a filtered view from the URL so it can be linked or reloaded.
+(function restoreUserFilters() {
+  const params = new URLSearchParams(window.location.search);
+  let restored = false;
+  Object.entries(USER_FILTER_FIELDS).forEach(([key, id]) => {
+    const value = params.get(key);
+    const el = document.getElementById(id);
+    if (value && el) {
+      el.value = value;
+      restored = true;
+    }
+  });
+  if (restored) filterUsersTable();
+})();
 
 function toggleSelectAllUsers(master) {
   document.querySelectorAll('#users-table tbody tr').forEach(tr => {
@@ -428,6 +459,8 @@ function syncEditDepts() {
   document.getElementById('edit-depts-hidden').value = checked.join(',');
 }
 
+let lastEditTrigger = null;
+
 function openEditUser(btn) {
   const id = btn.dataset.id;
   const username = btn.dataset.username;
@@ -453,12 +486,24 @@ function openEditUser(btn) {
   });
 
   const card = document.getElementById('edit-user-card');
+  lastEditTrigger = btn;
   card.style.display = 'block';
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  document.getElementById('edit_full_name').focus({ preventScroll: true });
 }
 
 function closeEditUser() {
   document.getElementById('edit-user-card').style.display = 'none';
+  if (lastEditTrigger) {
+    lastEditTrigger.focus();
+    lastEditTrigger = null;
+  }
 }
+
+document.addEventListener('keydown', function(ev) {
+  if (ev.key !== 'Escape') return;
+  const card = document.getElementById('edit-user-card');
+  if (card && card.style.display !== 'none') closeEditUser();
+});
 </script>
 {% endblock %}
