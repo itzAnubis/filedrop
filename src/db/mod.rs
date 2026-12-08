@@ -148,6 +148,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             details         TEXT NOT NULL DEFAULT '',
             prev_hash       TEXT NOT NULL,
             row_hash        TEXT NOT NULL,
+            hmac_version    INTEGER NOT NULL DEFAULT 0,
             created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
         ) STRICT;
 
@@ -212,6 +213,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN sender_mac TEXT", []);
     let _ = conn.execute(
         "ALTER TABLE transfer_audit_logs ADD COLUMN actor_mac TEXT",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE transfer_audit_logs ADD COLUMN hmac_version INTEGER NOT NULL DEFAULT 0",
         [],
     );
     let _ = conn.execute(

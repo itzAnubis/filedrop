@@ -8,6 +8,18 @@ use argon2::{
 };
 use rand::Rng;
 use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
+
+static AUDIT_KEY: OnceLock<[u8; 32]> = OnceLock::new();
+
+/// Installs the key used to authenticate new audit-log rows.
+pub fn set_audit_key(key: [u8; 32]) {
+    let _ = AUDIT_KEY.set(key);
+}
+
+pub(crate) fn audit_key() -> [u8; 32] {
+    AUDIT_KEY.get().copied().unwrap_or([0x5Au8; 32])
+}
 
 /// Executable & high-risk extensions that are placed into encrypted quarantine (never executed on host)
 const QUARANTINED_EXTENSIONS: &[&str] = &[
@@ -480,7 +492,7 @@ pub fn generate_short_code(len: usize) -> String {
         .collect()
 }
 
-fn keyed_sha256(key: &[u8; 32], msg: &[u8]) -> String {
+pub(crate) fn keyed_sha256(key: &[u8; 32], msg: &[u8]) -> String {
     let mut ipad = [0x36u8; 64];
     let mut opad = [0x5cu8; 64];
     for i in 0..32 {

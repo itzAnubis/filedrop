@@ -125,6 +125,7 @@ fn build_router(state: AppState) -> Router {
 #[tokio::main]
 async fn main() {
     let cfg = state::AppConfig::load();
+    crypto::set_audit_key(cfg.master_key);
     fs::create_dir_all(&cfg.blob_dir).expect("Failed to create blob storage directory");
     if let Some(parent) = std::path::Path::new(&cfg.db_path).parent()
         && !parent.as_os_str().is_empty()

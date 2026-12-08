@@ -63,12 +63,13 @@ pub fn log_audit_event(
         action,
         details,
         &timestamp,
+        1,
     );
 
     conn.execute(
         "INSERT INTO transfer_audit_logs
-         (transfer_id, actor_user_id, actor_ip, actor_mac, action, details, prev_hash, row_hash, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         (transfer_id, actor_user_id, actor_ip, actor_mac, action, details, prev_hash, row_hash, hmac_version, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9)",
         params![
             transfer_id,
             actor_user_id,
@@ -86,6 +87,7 @@ pub fn log_audit_event(
     Ok(row_hash)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_audit_hash(
     prev_hash: &str,
     transfer_id: &str,
@@ -94,8 +96,8 @@ fn compute_audit_hash(
     action: &str,
     details: &str,
     created_at: &str,
+    hmac_version: i64,
 ) -> String {
-    let mut hasher = Sha256::new();
     let actor_str = actor_user_id
         .map(|id| id.to_string())
         .unwrap_or_else(|| "ANON".to_string());
@@ -103,6 +105,12 @@ fn compute_audit_hash(
         "{}|{}|{}|{}|{}|{}|{}",
         prev_hash, transfer_id, actor_str, actor_ip, action, details, created_at
     );
+
+    if hmac_version >= 1 {
+        return crate::crypto::keyed_sha256(&crate::crypto::audit_key(), canonical.as_bytes());
+    }
+
+    let mut hasher = Sha256::new();
     hasher.update(canonical.as_bytes());
     hex::encode(hasher.finalize())
 }
@@ -110,7 +118,7 @@ fn compute_audit_hash(
 /// Verifies that no row in `transfer_audit_logs` has been altered or deleted.
 pub fn verify_audit_chain(conn: &Connection) -> Result<std::result::Result<usize, i64>> {
     let mut stmt = conn.prepare(
-        "SELECT id, transfer_id, actor_user_id, actor_ip, action, details, prev_hash, row_hash, created_at
+        "SELECT id, transfer_id, actor_user_id, actor_ip, action, details, prev_hash, row_hash, created_at, hmac_version
          FROM transfer_audit_logs ORDER BY id ASC",
     )?;
 
@@ -128,6 +136,7 @@ pub fn verify_audit_chain(conn: &Connection) -> Result<std::result::Result<usize
         let prev_hash: String = row.get(6)?;
         let stored_hash: String = row.get(7)?;
         let created_at: String = row.get(8)?;
+        let hmac_version: i64 = row.get(9)?;
 
         if prev_hash != expected_prev {
             return Ok(Err(id));
@@ -141,6 +150,7 @@ pub fn verify_audit_chain(conn: &Connection) -> Result<std::result::Result<usize
             &action,
             &details,
             &created_at,
+            hmac_version,
         );
 
         if recomputed != stored_hash {
@@ -311,5 +321,38 @@ mod tests {
             conn.execute("DELETE FROM transfer_audit_logs WHERE id = 1", [])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn test_legacy_chain_rows_still_verify_and_append() {
+        let conn = open_db(":memory:").unwrap();
+        let timestamp: String = conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let prev = "0".repeat(64);
+        let legacy_hash = compute_audit_hash(
+            &prev,
+            "legacy",
+            None,
+            "1.2.3.4",
+            "UPLOAD",
+            "legacy event",
+            &timestamp,
+            0,
+        );
+        conn.execute(
+            "INSERT INTO transfer_audit_logs
+             (transfer_id, actor_user_id, actor_ip, action, details, prev_hash, row_hash, hmac_version, created_at)
+             VALUES ('legacy', NULL, '1.2.3.4', 'UPLOAD', 'legacy event', ?1, ?2, 0, ?3)",
+            params![prev, legacy_hash, timestamp],
+        )
+        .unwrap();
+
+        assert_eq!(verify_audit_chain(&conn).unwrap(), Ok(1));
+
+        log_audit_event(&conn, "t1", Some(1), "10.0.0.5", "UPLOAD", "new event").unwrap();
+        assert_eq!(verify_audit_chain(&conn).unwrap(), Ok(2));
     }
 }
