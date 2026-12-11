@@ -12,6 +12,8 @@ On the host PC, create a deployment folder (for example `C:\filedrop\`) and plac
 - `master.key` *(generated on first setup via `install-service.ps1`, or generated as a 64-char hex string)*
 - `start-filedrop.bat` *(starts `filedrop.exe` hidden in the background and writes `filedrop.log` / `filedrop.err.log`)*
 - `stop-filedrop.bat` *(cleanly stops the background process)*
+- `start-filedrop.ps1` *(optional: foreground PowerShell launcher)*
+- `start-with-caddy.bat` *(optional: starts FileDrop together with Caddy HTTPS)*
 - `install-service.ps1` *(optional: generates `master.key`, opens Windows Firewall, or installs as an NSSM service)*
 - `Caddyfile` & `caddy.exe` *(only needed if using Caddy HTTPS — skip for pure IP LAN access)*
 
@@ -64,7 +66,7 @@ Run `start-filedrop.ps1`:
 .\start-filedrop.ps1
 ```
 
-### Option C: Auto-Start Windows Service on Boot (NSSM)
+### Option C (optional): Auto-Start Windows Service on Boot (NSSM)
 1. Download **NSSM** (`nssm.exe`) and place it in `C:\Windows\System32\` or in your deployment folder.
 2. Run in **PowerShell as Administrator**:
    ```powershell
@@ -102,4 +104,4 @@ Run `start-filedrop.ps1`:
 ## 6. Network Identity & Live UI Updates
 
 - **LAN IP & MAC Tracking:** FileDrop prioritizes `1.55.2.*` (first) and `192.168.1.*` (second) client IPs and resolves/saves each workstation's **MAC address** (`users.mac_address`, `transfers.sender_mac`, `transfer_audit_logs.actor_mac`). Wildcard IP restrictions such as `1.55.2.*, 192.168.1.*` are supported in `/admin/users`.
-- **Live UI Refresh:** Dashboard, Drop Gate (`/d/{id}`), Shared Drives (`/drives`), and Folder views poll every 5 seconds using an `O(1)` `X-State-Ver` check (`204 No Content` when nothing changed).
+- **Live UI Refresh:** Dashboard, Drop Gate (`/d/{id}`), Shared Drives (`/drives`), and Folder views subscribe to Server-Sent Events at `/api/events`. An `O(1)` `X-State-Ver` check avoids unnecessary work, and the server pushes an update when the version changes.

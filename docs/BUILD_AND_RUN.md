@@ -59,8 +59,9 @@ Copy-Item "d:\projects\filesystem\filedrop\target\release\filedrop.exe" "d:\proj
   ```
 - **Foreground PowerShell start:**
   ```powershell
-  powershell -ExecutionPolicy Bypass -File "d:\projects\filesystem\filedrop\dist\start-filedrop.ps1"
+  powershell -ExecutionPolicy Bypass -File "d:\projects\filesystem\filedrop\deploy\start-filedrop.ps1"
   ```
+  *(Copy `deploy\start-filedrop.ps1` into `dist\` if you run everything from the dist folder.)*
 - **If installed as an NSSM Windows Service:**
   ```powershell
   nssm start FileDrop
