@@ -29,9 +29,14 @@ if (Test-Path $KeyFile) {
     Write-Host "Generated new 256-bit master key -> $KeyFile (KEEP THIS BACKED UP!)" -ForegroundColor Yellow
 }
 
-# 2. Open Windows Firewall for LAN PCs
+# 2. Open Windows Firewall for LAN PCs (requires Administrator)
 $RuleName = "FileDrop Vault LAN"
-if (-not (Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue)) {
+$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator
+)
+if (-not $IsAdmin) {
+    Write-Warning "Not running as Administrator; skipping the firewall rule. Run this script as Administrator to open TCP 8082/443."
+} elseif (-not (Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -DisplayName $RuleName `
         -Direction Inbound `
         -Protocol TCP `
@@ -75,7 +80,7 @@ if ($InstallService) {
     Write-Host "FileDrop Windows Service installed and started! (optional setup)" -ForegroundColor Green
 } else {
     Write-Host "`nTo run FileDrop manually for LAN access:" -ForegroundColor Cyan
-    Write-Host "  `$env:FILEDROP_MASTER_KEY = '$MasterKey'"
+    Write-Host "  `$env:FILEDROP_MASTER_KEY = (Get-Content .\master.key -Raw).Trim()"
     Write-Host "  `$env:FILEDROP_BIND = '$BindAddress'"
     Write-Host "  .\filedrop.exe"
 }
