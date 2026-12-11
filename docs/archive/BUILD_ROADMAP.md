@@ -1,5 +1,7 @@
 # FileDrop: Air-Gapped Secure File Transfer Portal — Day-by-Day Build Roadmap
 
+> **Archived historical plan.** It still refers to `src/db.rs` and the original Day 1–6 build; the current source tree and `AGENTS.md` are authoritative.
+
 **Tech Stack:** Rust (`Axum` + `Tokio`), Embedded SQLite (`rusqlite` + `WAL`), `AES-256-GCM`, `Argon2id`, `SHA-256`, `infer` (Magic-Byte Inspection), `Askama` + `HTMX` + `rust-embed`.  
 **Deployment Target:** Single standalone `filedrop.exe` behind **Caddy** reverse proxy + **NSSM** Windows Service on an air-gapped LAN.
 

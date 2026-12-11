@@ -54,12 +54,25 @@ if ($InstallService) {
         throw "nssm.exe not found in PATH. Place nssm.exe in PATH or $AppDir and retry."
     }
 
+    # Reinstall cleanly if a FileDrop service already exists.
+    if (Get-Service -Name FileDrop -ErrorAction SilentlyContinue) {
+        Write-Host "Existing FileDrop service found; stopping and removing it..."
+        & nssm stop FileDrop | Out-Null
+        & nssm remove FileDrop confirm | Out-Null
+        Start-Sleep -Seconds 2
+    }
+
     & nssm install FileDrop $ExePath
     & nssm set FileDrop AppDirectory $AppDir
     & nssm set FileDrop AppEnvironmentExtra "FILEDROP_MASTER_KEY=$MasterKey" "FILEDROP_BIND=$BindAddress"
+    & nssm set FileDrop AppStdout (Join-Path $AppDir "filedrop.log")
+    & nssm set FileDrop AppStderr (Join-Path $AppDir "filedrop.err.log")
+    & nssm set FileDrop AppRotateFiles 1
+    & nssm set FileDrop AppRotateOnline 1
+    & nssm set FileDrop AppRotateBytes 10485760
     & nssm set FileDrop Start SERVICE_AUTO_START
     & nssm start FileDrop
-    Write-Host "FileDrop Windows Service installed and started!" -ForegroundColor Green
+    Write-Host "FileDrop Windows Service installed and started! (optional setup)" -ForegroundColor Green
 } else {
     Write-Host "`nTo run FileDrop manually for LAN access:" -ForegroundColor Cyan
     Write-Host "  `$env:FILEDROP_MASTER_KEY = '$MasterKey'"

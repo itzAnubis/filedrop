@@ -1,0 +1,16 @@
+﻿# Copy this file to `.cargo/config.toml` (gitignored) and point the paths at
+# your own MinGW-w64 / WinLibs installation.
+#
+# This is only needed when building for the `x86_64-pc-windows-gnu` target:
+#   rustup default stable-x86_64-pc-windows-gnu
+#
+# If you use the MSVC toolchain (Visual Studio Build Tools), you do not need
+# this file at all.
+#
+# The example below uses a WinGet WinLibs install. Replace the user/profile
+# path and the package folder with your own paths.
+
+[target.x86_64-pc-windows-gnu]
+linker = "C:/path/to/winlibs/mingw64/bin/gcc.exe"
+ar = "C:/path/to/winlibs/mingw64/bin/ar.exe"
+rustflags = ["-C", "dlltool=C:/path/to/winlibs/mingw64/bin/dlltool.exe"]

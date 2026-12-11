@@ -1,0 +1,11 @@
+* text=auto
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.ttf binary
