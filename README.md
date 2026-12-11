@@ -8,6 +8,14 @@ Offline-first encrypted file transfer vault and shared-drive replacement built w
 
 ---
 
+## Download (Windows)
+
+Prebuilt Windows x64 bundle: [GitHub Releases](https://github.com/itzAnubis/filedrop/releases/latest).
+
+The bundle contains `filedrop.exe`, deployment scripts, `.env.example`, and a quickstart. It never contains `master.key` — `install-service.ps1` generates a unique key on first run.
+
+---
+
 ## Key Capabilities
 
 - **Encrypted Transfers (`/d/{id}`):** Per-file `AES-256-GCM` encryption, PIN protection with brute-force lockout, visibility scopes (`specific_users`, `department`, `link_only`), archive/restore/revoke lifecycle, and per-recipient open & download tracking.
