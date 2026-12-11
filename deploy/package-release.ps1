@@ -12,13 +12,13 @@
     master key is generated per deployment by install-service.ps1.
 
 .PARAMETER Version
-    Release label, e.g. v0.1.0.
+    Release label, e.g. v0.2.0.
 
 .PARAMETER OutputDir
     Output directory. Defaults to dist\release (gitignored).
 #>
 param(
-    [string]$Version = "v0.1.0",
+    [string]$Version = "v0.2.0",
     [string]$OutputDir = "dist\release"
 )
 
@@ -127,7 +127,12 @@ $Lines = foreach ($File in $Files) {
     $Hash = (Get-FileHash -Path $File.FullName -Algorithm SHA256).Hash.ToLower()
     "$Hash  $Relative"
 }
-Set-Content -Path (Join-Path $Stage "SHA256SUMS.txt") -Value $Lines -Encoding ASCII
+$Sums = ($Lines -join "`n") + "`n"
+[System.IO.File]::WriteAllText(
+    (Join-Path $Stage "SHA256SUMS.txt"),
+    $Sums,
+    [System.Text.Encoding]::ASCII
+)
 
 $Zip = [System.IO.Path]::GetFullPath((Join-Path $OutputDir "$Name.zip"))
 if (Test-Path $Zip) { Remove-Item -Force $Zip }
@@ -140,7 +145,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 )
 
 $ZipHash = (Get-FileHash -Path $Zip -Algorithm SHA256).Hash.ToLower()
-Set-Content -Path "$Zip.sha256" -Value "$ZipHash  $Name.zip" -Encoding ASCII
+[System.IO.File]::WriteAllText(
+    "$Zip.sha256",
+    "$ZipHash  $Name.zip`n",
+    [System.Text.Encoding]::ASCII
+)
 
 Write-Host ""
 Write-Host "Bundle:   $Zip"

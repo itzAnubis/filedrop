@@ -2,7 +2,7 @@
 
 Status of the project and the backlog I would tackle next.
 
-- **Current release:** `v0.1.0` (public, Windows x64 production bundle)
+- **Current release:** `v0.2.0` (public, Windows x64 production bundle)
 - **Last updated:** 2026-12-11
 - **Scope:** air-gapped LAN file transfer, shared drives, Windows service PCs, single binary
 
@@ -26,18 +26,14 @@ Status of the project and the backlog I would tackle next.
 
 ## Where the project stands
 
-Shipped in `v0.1.0`:
-
-- Encrypted transfers, encrypted shared drives, WebDAV, SSE live updates, bilingual AR/EN UI.
-- AES-256-GCM blobs, Argon2id secrets, append-only SHA-256 audit chain, IP/MAC identity.
-- 40 unit/integration tests plus 4 HTTP end-to-end tests.
-- CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the e2e suite.
-- Windows production bundle with checksums, quickstart, deployment docs, screenshots, MIT license.
-
-Unreleased on `master` (not in the `v0.1.0` bundle):
+Shipped through `v0.2.0`:
 
 - Master-key protection: TPM/CNG machine key, DPAPI fallback, recovery secret, and the `filedrop key` CLI.
-- 43 unit/integration tests (3 key-protection tests).
+- Encrypted transfers, encrypted shared drives, WebDAV, SSE live updates, bilingual AR/EN UI.
+- AES-256-GCM blobs, Argon2id secrets, append-only SHA-256 audit chain, IP/MAC identity.
+- 43 unit/integration tests (3 key-protection tests) plus 4 HTTP end-to-end tests.
+- CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the e2e suite.
+- Windows production bundle with checksums, quickstart, deployment docs, screenshots, MIT license.
 
 Known gaps already scoped in `docs/SHARED_FOLDERS_PLAN.md`:
 
@@ -60,7 +56,7 @@ Do these before adding new features. They are the only gaps that can lose data.
 
 ### ROAD-01 — Protect `master.key` at rest
 
-**Status:** implemented in the working tree (not yet released). `filedrop key protect` wraps the master key with a TPM/CNG machine key, falls back to DPAPI machine scope, and writes a recovery blob. Remaining: ACL hardening, an elevated TPM-machine-key test on a clean host, and making `install-service.ps1` call `key protect` automatically.
+**Status:** shipped in `v0.2.0`. `filedrop key protect` wraps the master key with a TPM/CNG machine key, falls back to DPAPI machine scope, and writes a recovery blob. Remaining: ACL hardening, an elevated TPM-machine-key test on a clean host, and making `install-service.ps1` call `key protect` automatically.
 
 **Options, weakest to strongest:**
 
@@ -300,15 +296,15 @@ Recommended order: **M1 → M2 → M3 → M4 → M5**. M1 is small but prevents 
 
 ## Open decisions
 
-1. **Key protection:** DPAPI machine scope (simple) vs TPM/CNG (stronger) vs startup passphrase (strongest, unattended reboot problem).
-2. **Encryption model:** keep direct master-key encryption vs move to envelope encryption with a wrapped DEK.
-3. **Installer technology:** Inno Setup (simpler) vs WiX (MSI-native).
-4. **TLS:** built-in rustls vs keep Caddy optional.
-5. **Guest uploads:** allow unauthenticated file requests or internal-only.
-6. **Classification:** is formal classification/clearance needed, or are departments sufficient?
+1. **Encryption model:** keep direct master-key encryption vs move to envelope encryption with a wrapped DEK.
+2. **Installer technology:** Inno Setup (simpler) vs WiX (MSI-native).
+3. **TLS:** built-in rustls vs keep Caddy optional.
+4. **Guest uploads:** allow unauthenticated file requests or internal-only.
+5. **Classification:** is formal classification/clearance needed, or are departments sufficient?
 
 ## Recently done
 
+- `v0.2.0` public release: TPM/DPAPI master-key protection, recovery CLI, protected-key-aware install/launch scripts, production bundle with checksums.
 - Master-key protection: `filedrop key status|protect|recover`, TPM/CNG RSA-OAEP machine key, DPAPI machine-scope fallback, Argon2id + AES-256-GCM recovery blob, `key.json`, startup precedence, and plaintext-key migration. 43 tests.
 - `install-service.ps1` detects `key.json` and does not inject `FILEDROP_MASTER_KEY` into the service environment.
 - `docs/KEY_MANAGEMENT.md`: threat model, migration, backup, and disaster recovery.

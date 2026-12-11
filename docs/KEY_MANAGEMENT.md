@@ -3,7 +3,7 @@
 FileDrop encrypts blobs with a 32-byte master key. That key must not sit in
 plaintext next to `storage/blobs`, or a disk copy defeats encryption at rest.
 
-This document covers the protected-key workflow in the current working tree:
+This document covers the protected-key workflow shipped in v0.2.0:
 
 - TPM/CNG machine key (preferred)
 - Windows DPAPI machine-scope fallback
