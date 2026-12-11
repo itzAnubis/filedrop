@@ -4,6 +4,7 @@ mod crypto;
 mod db;
 mod events;
 mod http_stream;
+mod key_protect;
 mod security;
 mod state;
 mod stream_crypto;
@@ -205,6 +206,15 @@ fn build_router(state: AppState) -> Router {
 
 #[tokio::main]
 async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("key") {
+        if let Err(err) = key_protect::cli(&args[2..]) {
+            eprintln!("filedrop key: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let cfg = state::AppConfig::load();
     crypto::set_audit_key(cfg.master_key);
     fs::create_dir_all(&cfg.blob_dir).expect("Failed to create blob storage directory");

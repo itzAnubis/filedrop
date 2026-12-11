@@ -16,9 +16,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# 1. Generate a 256-bit (64 hex chars) Master Key if not already saved
+# 1. Generate or reuse the master key.
+#    If key.json exists, the application loads the protected key itself and
+#    the service must NOT receive FILEDROP_MASTER_KEY.
 $KeyFile = Join-Path $AppDir "master.key"
-if (Test-Path $KeyFile) {
+$ProtectedKeyFile = Join-Path $AppDir "key.json"
+if (Test-Path $ProtectedKeyFile) {
+    $MasterKey = $null
+    Write-Host "Protected key found at $ProtectedKeyFile; the service will load it from key.json."
+} elseif (Test-Path $KeyFile) {
     $MasterKey = (Get-Content $KeyFile -Raw).Trim()
     Write-Host "Using existing master key from $KeyFile"
 } else {
@@ -69,7 +75,11 @@ if ($InstallService) {
 
     & nssm install FileDrop $ExePath
     & nssm set FileDrop AppDirectory $AppDir
-    & nssm set FileDrop AppEnvironmentExtra "FILEDROP_MASTER_KEY=$MasterKey" "FILEDROP_BIND=$BindAddress"
+    if ($MasterKey) {
+        & nssm set FileDrop AppEnvironmentExtra "FILEDROP_MASTER_KEY=$MasterKey" "FILEDROP_BIND=$BindAddress"
+    } else {
+        & nssm set FileDrop AppEnvironmentExtra "FILEDROP_BIND=$BindAddress"
+    }
     & nssm set FileDrop AppStdout (Join-Path $AppDir "filedrop.log")
     & nssm set FileDrop AppStderr (Join-Path $AppDir "filedrop.err.log")
     & nssm set FileDrop AppRotateFiles 1
@@ -80,7 +90,15 @@ if ($InstallService) {
     Write-Host "FileDrop Windows Service installed and started! (optional setup)" -ForegroundColor Green
 } else {
     Write-Host "`nTo run FileDrop manually for LAN access:" -ForegroundColor Cyan
-    Write-Host "  `$env:FILEDROP_MASTER_KEY = (Get-Content .\master.key -Raw).Trim()"
+    if ($MasterKey) {
+        Write-Host "  `$env:FILEDROP_MASTER_KEY = (Get-Content .\master.key -Raw).Trim()"
+    } else {
+        Write-Host "  (master key is loaded from key.json)"
+    }
     Write-Host "  `$env:FILEDROP_BIND = '$BindAddress'"
     Write-Host "  .\filedrop.exe"
+}
+
+if ($MasterKey -and -not (Test-Path $ProtectedKeyFile)) {
+    Write-Host "`nOptional hardening: run '.\filedrop.exe key protect' as Administrator, then re-run this script if you use a service." -ForegroundColor Yellow
 }

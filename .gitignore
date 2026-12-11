@@ -28,6 +28,8 @@ Thumbs.db
 *.exe
 *.key
 *.enc
+key.json
+master.key.migrated
 /dist/
 
 # Machine-specific Rust build config (copy .cargo/config.toml.example)

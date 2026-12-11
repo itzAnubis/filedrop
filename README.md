@@ -12,7 +12,7 @@ Offline-first encrypted file transfer vault and shared-drive replacement built w
 
 Prebuilt Windows x64 bundle: [GitHub Releases](https://github.com/itzAnubis/filedrop/releases/latest).
 
-The bundle contains `filedrop.exe`, deployment scripts, `.env.example`, and a quickstart. It never contains `master.key` — `install-service.ps1` generates a unique key on first run.
+The bundle contains `filedrop.exe`, deployment scripts, `.env.example`, and a quickstart. It never contains `master.key`, `key.json`, or `storage/` — `install-service.ps1` generates a unique key on first run, and `filedrop key protect` wraps it with the machine TPM or DPAPI.
 
 ---
 
@@ -24,7 +24,7 @@ The bundle contains `filedrop.exe`, deployment scripts, `.env.example`, and a qu
 - **LAN IP & MAC Identity:** Prioritizes `1.55.2.*` and `192.168.1.*` client IPs, saves workstation MAC addresses in user records, transfers, and the tamper-evident SHA-256 audit log, and supports wildcard IP bindings (`1.55.2.*, 192.168.1.*`).
 - **Tamper-Evident Audit Log:** Append-only SHA-256 hash chain, verified by `/api/health` and visible at `/admin/audit`.
 - **WebDAV:** Read/write access to shared drives at `/dav` for Windows Explorer and other WebDAV clients.
-- **Single Binary:** Templates, CSS, fonts, and htmx are embedded with `rust-embed`; deploy one `filedrop.exe` plus `.env` and `master.key`.
+- **Single Binary:** Templates, CSS, fonts, and htmx are embedded with `rust-embed`; deploy one `filedrop.exe` plus `.env` and `key.json` (`master.key` during first setup).
 - **Bilingual UI:** Arabic RTL by default, English via the `filedrop_lang` cookie.
 
 ---
@@ -121,12 +121,17 @@ CI runs the same checks on Ubuntu (`.github/workflows/ci.yml`).
    cd C:\filedrop
    .\install-service.ps1 -BindAddress "0.0.0.0:8082"
    ```
-4. Start it:
+4. Protect the master key (recommended). Run **as Administrator** for the TPM machine key:
+   ```powershell
+   .\filedrop.exe key protect
+   ```
+   This creates `key.json`, wraps the key with the TPM (or DPAPI as a fallback), and prints a one-time recovery secret. Store that secret offline, verify FileDrop starts, then delete `master.key.migrated`.
+5. Start it:
    ```cmd
    start-filedrop.bat
    ```
-   The script loads `master.key`, starts `filedrop.exe` hidden, and writes `filedrop.log` / `filedrop.err.log`.
-5. From another PC on the LAN: `http://<host-ip>:8082`.
+   The script loads `master.key` while it exists; after key protection, FileDrop loads `key.json` and the launcher does not need the plaintext key.
+6. From another PC on the LAN: `http://<host-ip>:8082`.
 
 ### Optional: Run as a Windows Service (NSSM)
 
@@ -166,7 +171,7 @@ On first startup (when the `users` table is empty), FileDrop seeds the following
 
 ## Security Notes
 
-- Back up `master.key` offline. All uploaded blobs are encrypted with it; losing it makes them unrecoverable.
+- Back up `key.json` **and** the one-time recovery secret separately. After `filedrop key protect`, the blobs are encrypted with a master key wrapped by the machine TPM (or DPAPI); losing both the host and the recovery secret makes them unrecoverable. See [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md).
 - Use HTTPS (Caddy) if clients use WebDAV or if credentials/session cookies must not cross the LAN in clear text. WebDAV uses Basic auth, which is cleartext over HTTP.
 - The audit log is append-only and hash-chained; `/api/health` reports `audit_chain_intact`.
 - Executables are quarantined and never executed; files are encrypted at rest (`*.enc`, quarantined `*.qenc`).
@@ -177,6 +182,7 @@ On first startup (when the `users` table is empty), FileDrop seeds the following
 ## Documentation
 
 - **LAN Deployment Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- **Master Key Protection (TPM/DPAPI + recovery):** [docs/KEY_MANAGEMENT.md](docs/KEY_MANAGEMENT.md)
 - **Team Leader Demo & Use-Case Checklist:** [docs/TEAM_LEADER_DEMO.md](docs/TEAM_LEADER_DEMO.md)
 - **Caddy HTTPS (`https://transfer.lan`) Setup:** [docs/CADDY_SETUP.md](docs/CADDY_SETUP.md)
 - **Build & Restart After Code Changes:** [docs/BUILD_AND_RUN.md](docs/BUILD_AND_RUN.md)

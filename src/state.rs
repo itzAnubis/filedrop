@@ -96,17 +96,6 @@ fn cfg_var(dotenv: &HashMap<String, String>, key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn parse_master_key_hex(raw: Option<&str>) -> Option<[u8; 32]> {
-    let hex_key = raw?;
-    let bytes = hex::decode(hex_key.trim()).ok()?;
-    if bytes.len() != 32 {
-        return None;
-    }
-    let mut arr = [0u8; 32];
-    arr.copy_from_slice(&bytes);
-    Some(arr)
-}
-
 impl AppConfig {
     pub fn load() -> Self {
         let dotenv = load_dotenv_map();
@@ -127,19 +116,9 @@ impl AppConfig {
         let blob_dir = PathBuf::from(
             cfg_var(&dotenv, "FILEDROP_BLOB_DIR").unwrap_or_else(|| "storage/blobs".to_string()),
         );
-        let master_key = parse_master_key_hex(cfg_var(&dotenv, "FILEDROP_MASTER_KEY").as_deref())
-            .unwrap_or_else(|| {
-                if cfg!(debug_assertions) {
-                    eprintln!(
-                        "WARNING: FILEDROP_MASTER_KEY is missing or invalid; using the insecure development key."
-                    );
-                    [0x5Au8; 32]
-                } else {
-                    panic!(
-                        "FILEDROP_MASTER_KEY is required in release builds (64 hex characters). Set it in the environment or .env before starting FileDrop."
-                    );
-                }
-            });
+        let master_key =
+            crate::key_protect::load_master_key(cfg_var(&dotenv, "FILEDROP_MASTER_KEY").as_deref())
+                .unwrap_or_else(|err| panic!("{err}"));
         let max_upload_mb = cfg_var(&dotenv, "FILEDROP_MAX_UPLOAD_MB")
             .and_then(|v| v.parse::<usize>().ok())
             .filter(|&n| n > 0)

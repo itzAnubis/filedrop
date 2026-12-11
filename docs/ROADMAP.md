@@ -30,7 +30,8 @@ Shipped in `v0.1.0`:
 
 - Encrypted transfers, encrypted shared drives, WebDAV, SSE live updates, bilingual AR/EN UI.
 - AES-256-GCM blobs, Argon2id secrets, append-only SHA-256 audit chain, IP/MAC identity.
-- 40 unit/integration tests plus 4 HTTP end-to-end tests.
+- Master-key protection: TPM/CNG machine key, DPAPI fallback, recovery secret, and the `filedrop key` CLI.
+- 43 unit/integration tests plus 4 HTTP end-to-end tests.
 - CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the e2e suite.
 - Windows production bundle with checksums, quickstart, deployment docs, screenshots, MIT license.
 
@@ -54,6 +55,8 @@ Do these before adding new features. They are the only gaps that can lose data.
 | ROAD-03 | Envelope encryption and key rotation | Rotating the current master key would require re-encrypting every blob and would break audit verification | L | High |
 
 ### ROAD-01 — Protect `master.key` at rest
+
+**Status:** implemented in the working tree (not yet released). `filedrop key protect` wraps the master key with a TPM/CNG machine key, falls back to DPAPI machine scope, and writes a recovery blob. Remaining: ACL hardening, an elevated TPM-machine-key test on a clean host, and making `install-service.ps1` call `key protect` automatically.
 
 **Options, weakest to strongest:**
 
@@ -302,6 +305,9 @@ Recommended order: **M1 → M2 → M3 → M4 → M5**. M1 is small but prevents 
 
 ## Recently done
 
+- Master-key protection: `filedrop key status|protect|recover`, TPM/CNG RSA-OAEP machine key, DPAPI machine-scope fallback, Argon2id + AES-256-GCM recovery blob, `key.json`, startup precedence, and plaintext-key migration. 43 tests.
+- `install-service.ps1` detects `key.json` and does not inject `FILEDROP_MASTER_KEY` into the service environment.
+- `docs/KEY_MANAGEMENT.md`: threat model, migration, backup, and disaster recovery.
 - `v0.1.0` public release with the Windows production bundle, SHA-256 checksums, quickstart, and release notes.
 - CI: fmt, clippy `--all-targets`, unit/integration tests, and HTTP e2e on Ubuntu.
 - Rustfmt across the crate; clippy test-target fixes.

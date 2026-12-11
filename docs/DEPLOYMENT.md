@@ -9,7 +9,8 @@ This guide explains how to deploy `filedrop.exe` on a host Windows PC or Windows
 On the host PC, create a deployment folder (for example `C:\filedrop\`) and place these files inside it (all available in `dist\`):
 - `filedrop.exe` (from `target\release\filedrop.exe`)
 - `.env` (port, host, upload limit, DB/blob paths — see `.env.example`)
-- `master.key` *(generated on first setup via `install-service.ps1`, or generated as a 64-char hex string)*
+- `master.key` *(generated on first setup via `install-service.ps1`, or generated as a 64-char hex string; delete `master.key.migrated` after `key protect`)*
+- `key.json` *(created by `filedrop key protect`; TPM/DPAPI-wrapped master key plus the recovery blob — keep it with the deployment and back it up)*
 - `start-filedrop.bat` *(starts `filedrop.exe` hidden in the background and writes `filedrop.log` / `filedrop.err.log`)*
 - `stop-filedrop.bat` *(cleanly stops the background process)*
 - `start-filedrop.ps1` *(optional: foreground PowerShell launcher)*
@@ -41,9 +42,14 @@ FILEDROP_REAPER_INTERVAL_SECS=60
    This script will:
    - Generate a 256-bit random encryption key in `master.key` (if one doesn't exist yet).
    - Open **Windows Firewall** inbound TCP ports `8082` and `443` for **Private** and **Domain** network profiles.
+3. Protect the key (recommended). Still in the elevated PowerShell:
+   ```powershell
+   .\filedrop.exe key protect
+   ```
+   This creates `key.json`, wraps the master key with a non-exportable TPM key (or DPAPI if no TPM/Administrator), and prints a one-time recovery secret. Store the secret offline. After verifying that FileDrop starts, delete `master.key.migrated`.
 
 > [!IMPORTANT]
-> Back up `master.key` in a safe offline location. All uploaded files are encrypted with this key—if it is lost, existing files in `storage\blobs\` cannot be decrypted.
+> Back up `key.json` **and** the recovery secret in separate safe locations. All uploaded files are encrypted with the master key; if the TPM/DPAPI context is lost and the recovery secret is also lost, `storage\blobs\` cannot be decrypted. See [KEY_MANAGEMENT.md](KEY_MANAGEMENT.md) for the full threat model and restore procedure.
 
 > [!NOTE]
 > Make sure the host PC's Windows network profile is set to **Private** (or **Domain**), not **Public**, otherwise Windows Firewall will block incoming LAN connections.
@@ -55,7 +61,7 @@ FILEDROP_REAPER_INTERVAL_SECS=60
 ### Option A: Background `.bat` Launcher (Recommended for Pure IP Deployment)
 Double-click `start-filedrop.bat` (or run it from CMD/Task Scheduler):
 - Automatically stops any previous `filedrop.exe` instance.
-- Loads `master.key` into `FILEDROP_MASTER_KEY`.
+- Loads `master.key` into `FILEDROP_MASTER_KEY` while that file exists; after `filedrop key protect`, the app loads `key.json` directly and the launcher does not need the plaintext key.
 - Starts `filedrop.exe` hidden in the background (`filedrop.log` / `filedrop.err.log`).
 
 To stop it later, double-click `stop-filedrop.bat`.
@@ -94,7 +100,8 @@ Run `start-filedrop.ps1`:
    - **Password:** `Admin@1234`
 2. Go to **Users** (`/admin/users`) and create real accounts for your team, then disable or replace default accounts (`ahmed`, `youssef`).
 3. Keep regular backups of:
-   - `master.key`
+   - `key.json`
+   - the one-time recovery secret (offline, never on the FileDrop host)
    - `.env`
    - `storage\filedrop.db`
    - `storage\blobs\`

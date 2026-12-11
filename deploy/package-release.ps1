@@ -52,7 +52,7 @@ Copy-Item (Join-Path $Root "static\htmx.LICENSE") (Join-Path $Stage "THIRD_PARTY
 
 $Docs = Join-Path $Stage "docs"
 New-Item -ItemType Directory -Force -Path $Docs | Out-Null
-foreach ($File in @("DEPLOYMENT.md", "CADDY_SETUP.md", "TEAM_LEADER_DEMO.md")) {
+foreach ($File in @("DEPLOYMENT.md", "KEY_MANAGEMENT.md", "CADDY_SETUP.md", "TEAM_LEADER_DEMO.md")) {
     Copy-Item (Join-Path $Root "docs\$File") (Join-Path $Docs $File)
 }
 
@@ -69,14 +69,23 @@ FileDrop - Windows x64 production bundle
 
    The script generates a unique 256-bit master.key (if missing) and opens
    Windows Firewall TCP 8082 (and 443 for optional Caddy HTTPS).
-   Back up master.key offline. Without it, encrypted blobs cannot be recovered.
+
+   Protect the key (recommended), still as Administrator:
+
+   .\filedrop.exe key protect
+
+   This creates key.json, wraps the key with the machine TPM (or DPAPI as a
+   fallback), and prints a one-time recovery secret. Store the secret offline.
+   Verify FileDrop starts, then delete master.key.migrated.
+   See docs\KEY_MANAGEMENT.md.
 
 3. Start FileDrop:
 
    start-filedrop.bat
 
-   It loads master.key, starts filedrop.exe hidden, and writes
-   filedrop.log / filedrop.err.log. Open http://<host-ip>:8082 from another PC.
+   It loads key.json (or master.key while that file exists), starts
+   filedrop.exe hidden, and writes filedrop.log / filedrop.err.log. Open
+   http://<host-ip>:8082 from another PC.
 
 4. First login:
 
@@ -99,9 +108,10 @@ Optional: HTTPS with Caddy
 
 Security
    - Change the default accounts on first login.
-   - Back up master.key, .env, storage\filedrop.db, and storage\blobs\.
+   - Back up key.json (or master.key before protection), the recovery secret
+     offline, .env, storage\filedrop.db, and storage\blobs\.
    - Use HTTPS if clients use WebDAV; Basic auth is cleartext over HTTP.
-   - This bundle never contains master.key, .env, storage/, or user data.
+   - This bundle never contains master.key, key.json, .env, storage/, or user data.
 
 Checksums
    SHA256SUMS.txt contains the SHA-256 of every file in this folder.
