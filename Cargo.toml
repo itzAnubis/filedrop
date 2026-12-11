@@ -2,6 +2,13 @@
 name = "filedrop"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Air-gapped encrypted file transfer portal with shared drives (Axum + SQLite + AES-256-GCM)"
+license = "MIT"
+repository = "https://github.com/itzAnubis/filedrop"
+readme = "README.md"
+keywords = ["file-transfer", "encryption", "axum", "sqlite", "air-gapped"]
+categories = ["web-programming", "cryptography"]
 
 [dependencies]
 aes-gcm = "0.11.1"

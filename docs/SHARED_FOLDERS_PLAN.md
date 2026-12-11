@@ -58,6 +58,13 @@ This document defines the architecture and phased rollout for **FileDrop v2**, a
 
 ---
 
+## Status (December 2026)
+
+- **Implemented:** Phase 2A; Phase 2B file versioning, per-folder recycle bin, per-drive quota, and the drive activity feed; Phase 2C preview + `preview_only`, streaming ZIP, and global search/sort.
+- **Remaining:** named folder checkpoints / restore-to-checkpoint (`drive_snapshots` table exists but has no logic), per-file activity timeline (the current feed is drive-wide), pinned favorite drives, and short internal links to files/subfolders.
+
+---
+
 ## 4. Phased Implementation Roadmap
 
 ### Phase 2A — Core Shared Drives & Hierarchy (First Build)

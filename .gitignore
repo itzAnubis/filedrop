@@ -29,3 +29,12 @@ Thumbs.db
 *.key
 *.enc
 /dist/
+
+# Machine-specific Rust build config (copy .cargo/config.toml.example)
+.cargo/config.toml
+
+# Runtime logs
+*.log
+
+# Keep the example env file even though .env.* is ignored
+!.env.example
