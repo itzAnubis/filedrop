@@ -28,10 +28,12 @@ if %ERRORLEVEL%==0 (
     )
 )
 
-:: Load master.key into FILEDROP_MASTER_KEY if present
+:: Load the legacy master.key only when no protected key.json exists
 set "FILEDROP_MASTER_KEY="
-if exist "master.key" (
-    set /p FILEDROP_MASTER_KEY=<"master.key"
+if not exist "key.json" (
+    if exist "master.key" (
+        set /p FILEDROP_MASTER_KEY=<"master.key"
+    )
 )
 
 :: Ensure storage\blobs directory exists

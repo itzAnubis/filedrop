@@ -3,9 +3,11 @@ setlocal
 cd /d "%~dp0"
 
 set "FILEDROP_MASTER_KEY="
-if exist "master.key" (
+if exist "key.json" (
+    rem The application loads the protected key from key.json.
+) else if exist "master.key" (
     set /p FILEDROP_MASTER_KEY=<master.key
-) else if not exist "key.json" (
+) else (
     echo [ERROR] No master key found. Run install-service.ps1, then filedrop.exe key protect.
     pause
     exit /b 1
