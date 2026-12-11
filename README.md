@@ -29,6 +29,22 @@ The bundle contains `filedrop.exe`, deployment scripts, `.env.example`, and a qu
 
 ---
 
+## Screenshots
+
+| Dashboard | Shared Drives |
+| :---: | :---: |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Shared Drives](docs/screenshots/drives.png) |
+
+| Drive Contents | Tamper-Evident Audit Log |
+| :---: | :---: |
+| ![Drive contents](docs/screenshots/drive-view.png) | ![Audit log](docs/screenshots/audit.png) |
+
+| Login | Arabic RTL Dashboard |
+| :---: | :---: |
+| ![Login](docs/screenshots/login.png) | ![Arabic dashboard](docs/screenshots/dashboard-ar.png) |
+
+---
+
 ## Tech Stack
 
 Rust 2024 · Axum 0.8 · Tokio · rusqlite (bundled SQLite, WAL) · AES-256-GCM · Argon2id · SHA-256 · infer (magic-byte inspection) · Askama · HTMX · rust-embed.
