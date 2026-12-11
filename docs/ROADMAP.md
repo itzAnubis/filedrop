@@ -30,10 +30,14 @@ Shipped in `v0.1.0`:
 
 - Encrypted transfers, encrypted shared drives, WebDAV, SSE live updates, bilingual AR/EN UI.
 - AES-256-GCM blobs, Argon2id secrets, append-only SHA-256 audit chain, IP/MAC identity.
-- Master-key protection: TPM/CNG machine key, DPAPI fallback, recovery secret, and the `filedrop key` CLI.
-- 43 unit/integration tests plus 4 HTTP end-to-end tests.
+- 40 unit/integration tests plus 4 HTTP end-to-end tests.
 - CI runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the e2e suite.
 - Windows production bundle with checksums, quickstart, deployment docs, screenshots, MIT license.
+
+Unreleased on `master` (not in the `v0.1.0` bundle):
+
+- Master-key protection: TPM/CNG machine key, DPAPI fallback, recovery secret, and the `filedrop key` CLI.
+- 43 unit/integration tests (3 key-protection tests).
 
 Known gaps already scoped in `docs/SHARED_FOLDERS_PLAN.md`:
 
