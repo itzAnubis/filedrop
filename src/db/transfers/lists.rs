@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub fn list_recipient_inbox(
     conn: &Connection,
     user_id: i64,
@@ -8,7 +7,6 @@ pub fn list_recipient_inbox(
 ) -> Result<Vec<TransferSummary>> {
     list_recipient_inbox_page(conn, user_id, user_department, -1, 0)
 }
-
 
 pub fn list_recipient_inbox_page(
     conn: &Connection,
@@ -83,11 +81,9 @@ pub fn list_recipient_inbox_page(
     Ok(out)
 }
 
-
 pub fn list_sender_vault(conn: &Connection, sender_id: i64) -> Result<Vec<TransferSummary>> {
     list_sender_vault_page(conn, sender_id, -1, 0)
 }
-
 
 pub fn list_sender_vault_page(
     conn: &Connection,

@@ -1,23 +1,23 @@
-use super::{render_html, translate_flash, DashboardQuery};
+use super::{DashboardQuery, render_html, translate_flash};
 use crate::{
     api::DownloadRequest,
     auth::{extract_auth_user, extract_client_ip, extract_client_mac, is_rtl_request},
     db,
     state::AppState,
     transfer_service::{
-        execute_download, process_multipart_upload_many, process_multipart_upload_reply,
-        DownloadError, ReplyThreadTarget, UploadError,
+        DownloadError, ReplyThreadTarget, UploadError, execute_download,
+        process_multipart_upload_many, process_multipart_upload_reply,
     },
 };
 use askama::Template;
 use axum::{
+    Form,
     extract::{ConnectInfo, Multipart, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
-    Form,
 };
 use chrono::Utc;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use std::net::SocketAddr;
 
 #[derive(Template)]
@@ -221,8 +221,12 @@ pub async fn ui_upload_transfer(
                     .iter()
                     .filter(|c| c.is_quarantined || c.security_status == "SUSPICIOUS")
                     .count();
-                Redirect::to(&format!("/?ok=uploaded_multi:{}:{}", created_list.len(), flagged))
-                    .into_response()
+                Redirect::to(&format!(
+                    "/?ok=uploaded_multi:{}:{}",
+                    created_list.len(),
+                    flagged
+                ))
+                .into_response()
             }
         }
         Err(UploadError::EmptyFile | UploadError::ReadFailed(_)) => {
@@ -263,7 +267,9 @@ fn check_gate_availability(
         }
         let allowed = match info.visibility_mode.as_str() {
             "link_only" => true,
-            "department" => db::department_matches(info.target_department.as_deref(), &user.department),
+            "department" => {
+                db::department_matches(info.target_department.as_deref(), &user.department)
+            }
             "specific_users" => db::is_explicit_recipient(conn, &info.id, user.id),
             _ => false,
         };
@@ -503,13 +509,25 @@ pub async fn ui_download_transfer(
             .unwrap_or_default();
             let err_msg = match err {
                 DownloadError::InvalidPin => {
-                    if is_rtl { "رمز PIN غير صحيح." } else { "Invalid PIN." }
+                    if is_rtl {
+                        "رمز PIN غير صحيح."
+                    } else {
+                        "Invalid PIN."
+                    }
                 }
                 DownloadError::Locked => {
-                    if is_rtl { "تم قفل الملف لكثرة المحاولات الخاطئة." } else { "Transfer locked due to failed PIN attempts." }
+                    if is_rtl {
+                        "تم قفل الملف لكثرة المحاولات الخاطئة."
+                    } else {
+                        "Transfer locked due to failed PIN attempts."
+                    }
                 }
                 _ => {
-                    if is_rtl { "تعذر تنزيل الملف." } else { "Unable to download transfer." }
+                    if is_rtl {
+                        "تعذر تنزيل الملف."
+                    } else {
+                        "Unable to download transfer."
+                    }
                 }
             };
             render_html(DropGateTemplate {

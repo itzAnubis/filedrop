@@ -1,5 +1,5 @@
 use super::*;
-use crate::upload_stream::{stream_field_to_blob, PendingUpload, StreamUploadError};
+use crate::upload_stream::{PendingUpload, StreamUploadError, stream_field_to_blob};
 
 fn upload_error_code(err: &StreamUploadError) -> &'static str {
     match err {
@@ -144,7 +144,11 @@ pub async fn drive_upload_handler(
         } else {
             (
                 &[][..],
-                path_parts.first().copied().unwrap_or("upload.bin").to_string(),
+                path_parts
+                    .first()
+                    .copied()
+                    .unwrap_or("upload.bin")
+                    .to_string(),
             )
         };
 

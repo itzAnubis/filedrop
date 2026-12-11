@@ -1,10 +1,10 @@
 use aes_gcm::{
-    aead::{Aead, KeyInit},
     Aes256Gcm, Nonce,
+    aead::{Aead, KeyInit},
 };
 use argon2::{
-    password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
     Argon2,
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use rand::Rng;
 use sha2::{Digest, Sha256};
@@ -134,9 +134,9 @@ fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
     }
     let first_lower = needle[0].to_ascii_lowercase();
     let first_upper = needle[0].to_ascii_uppercase();
-    haystack.windows(needle.len()).any(|w| {
-        (w[0] == first_lower || w[0] == first_upper) && w.eq_ignore_ascii_case(needle)
-    })
+    haystack
+        .windows(needle.len())
+        .any(|w| (w[0] == first_lower || w[0] == first_upper) && w.eq_ignore_ascii_case(needle))
 }
 
 /// Inspects file magic bytes, extensions, and suspicious indicators.
@@ -180,17 +180,20 @@ pub fn inspect_file_security(filename: &str, data: &[u8]) -> Result<FileSecurity
     let has_pe_magic = data.starts_with(b"MZ");
     let has_elf_magic = data.starts_with(b"\x7fELF");
     let has_lnk_magic = data.starts_with(b"\x4c\x00\x00\x00\x01\x14\x02\x00");
-    let has_exec_magic =
-        has_pe_magic || has_elf_magic || has_lnk_magic || QUARANTINED_MIMES.contains(&detected_mime.as_str());
-    let has_exec_ext = !ext_lower.is_empty() && QUARANTINED_EXTENSIONS.contains(&ext_lower.as_str());
+    let has_exec_magic = has_pe_magic
+        || has_elf_magic
+        || has_lnk_magic
+        || QUARANTINED_MIMES.contains(&detected_mime.as_str());
+    let has_exec_ext =
+        !ext_lower.is_empty() && QUARANTINED_EXTENSIONS.contains(&ext_lower.as_str());
 
     // 1. Double-extension check (e.g. invoice.pdf.exe or photo.jpg.bat)
     let name_parts: Vec<&str> = filename.split('.').collect();
     if name_parts.len() >= 3 {
         let prev_ext = name_parts[name_parts.len() - 2].trim().to_ascii_lowercase();
         let benign_decoys = [
-            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "jpg", "jpeg", "png",
-            "mp4", "zip",
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "jpg", "jpeg", "png", "mp4",
+            "zip",
         ];
         if benign_decoys.contains(&prev_ext.as_str()) && has_exec_ext {
             flags.push(format!(
@@ -212,7 +215,11 @@ pub fn inspect_file_security(filename: &str, data: &[u8]) -> Result<FileSecurity
         if has_exec_magic && !has_exec_ext {
             flags.push(format!(
                 "Extension mismatch: file '.{}' contains executable signature ({}) — quarantined",
-                if ext_lower.is_empty() { "none" } else { &ext_lower },
+                if ext_lower.is_empty() {
+                    "none"
+                } else {
+                    &ext_lower
+                },
                 detected_mime
             ));
         } else if has_pe_magic && ext_lower != "exe" && ext_lower != "dll" {
@@ -251,16 +258,33 @@ pub fn inspect_file_security(filename: &str, data: &[u8]) -> Result<FileSecurity
     // 3. Scan non-executable files for suspicious content (cap scan at 2 MB)
     let scan_slice = &data[..data.len().min(2 * 1024 * 1024)];
 
-    if !has_exec_magic && !has_exec_ext && contains_ascii_ci(scan_slice, b"This program cannot be run in DOS mode") {
+    if !has_exec_magic
+        && !has_exec_ext
+        && contains_ascii_ci(scan_slice, b"This program cannot be run in DOS mode")
+    {
         is_quarantined = true;
-        flags.push("Embedded Windows PE executable payload detected inside non-executable file".to_string());
+        flags.push(
+            "Embedded Windows PE executable payload detected inside non-executable file"
+                .to_string(),
+        );
     }
 
     // Script / HTML / SVG suspicious patterns
     let is_text_or_markup = detected_mime.starts_with("text/")
         || matches!(
             ext_lower.as_str(),
-            "svg" | "html" | "htm" | "xml" | "ps1" | "bat" | "cmd" | "vbs" | "js" | "hta" | "py" | "sh"
+            "svg"
+                | "html"
+                | "htm"
+                | "xml"
+                | "ps1"
+                | "bat"
+                | "cmd"
+                | "vbs"
+                | "js"
+                | "hta"
+                | "py"
+                | "sh"
         );
     if is_text_or_markup {
         let script_indicators: &[&[u8]] = &[
@@ -294,7 +318,8 @@ pub fn inspect_file_security(filename: &str, data: &[u8]) -> Result<FileSecurity
 
     // PDF active content check
     if detected_mime == "application/pdf" || ext_lower == "pdf" {
-        let pdf_indicators: &[&[u8]] = &[b"/JavaScript", b"/Launch", b"/OpenAction", b"/EmbeddedFile"];
+        let pdf_indicators: &[&[u8]] =
+            &[b"/JavaScript", b"/Launch", b"/OpenAction", b"/EmbeddedFile"];
         let mut pdf_hits = Vec::new();
         for ind in pdf_indicators {
             if contains_ascii_ci(scan_slice, ind) {
@@ -311,7 +336,10 @@ pub fn inspect_file_security(filename: &str, data: &[u8]) -> Result<FileSecurity
 
     // ZIP / Office macro & nested executable check
     if detected_mime == "application/zip"
-        || matches!(ext_lower.as_str(), "zip" | "docx" | "xlsx" | "pptx" | "docm" | "xlsm")
+        || matches!(
+            ext_lower.as_str(),
+            "zip" | "docx" | "xlsx" | "pptx" | "docm" | "xlsm"
+        )
     {
         if contains_ascii_ci(data, b"vbaProject.bin") {
             flags.push("Office VBA macro payload (vbaProject.bin) detected".to_string());
@@ -415,14 +443,24 @@ pub fn verify_pin(pin: &str, stored_hash: &str) -> bool {
 }
 
 /// Signs a session token (`<user_id>.<exp_unix>.<session_epoch>.<sig_hex>`) using keyed SHA-256.
-pub fn sign_session_token(user_id: i64, exp_unix: i64, session_epoch: i64, key: &[u8; 32]) -> String {
+pub fn sign_session_token(
+    user_id: i64,
+    exp_unix: i64,
+    session_epoch: i64,
+    key: &[u8; 32],
+) -> String {
     let payload = format!("{}.{}.{}", user_id, exp_unix, session_epoch);
     let sig = keyed_sha256(key, payload.as_bytes());
     format!("{}.{}", payload, sig)
 }
 
 /// Signs a per-drive unlock token (`<drive_id>.<user_id>.<exp_unix>.<sig_hex>`).
-pub fn sign_drive_unlock_token(drive_id: &str, user_id: i64, exp_unix: i64, key: &[u8; 32]) -> String {
+pub fn sign_drive_unlock_token(
+    drive_id: &str,
+    user_id: i64,
+    exp_unix: i64,
+    key: &[u8; 32],
+) -> String {
     let payload = format!("{}.{}.{}", drive_id, user_id, exp_unix);
     let sig = keyed_sha256(key, payload.as_bytes());
     format!("{}.{}", payload, sig)
@@ -437,10 +475,18 @@ pub fn verify_drive_unlock_token(
     key: &[u8; 32],
 ) -> bool {
     let mut parts = token.split('.');
-    let Some(drive_id) = parts.next() else { return false };
-    let Some(uid_str) = parts.next() else { return false };
-    let Some(exp_str) = parts.next() else { return false };
-    let Some(sig_hex) = parts.next() else { return false };
+    let Some(drive_id) = parts.next() else {
+        return false;
+    };
+    let Some(uid_str) = parts.next() else {
+        return false;
+    };
+    let Some(exp_str) = parts.next() else {
+        return false;
+    };
+    let Some(sig_hex) = parts.next() else {
+        return false;
+    };
     if parts.next().is_some() {
         return false;
     }
@@ -557,7 +603,8 @@ mod tests {
         assert!(summary.contains("Extension mismatch"));
         assert!(summary.contains("CreateRemoteThread"));
 
-        let exe_report = inspect_file_security("installer.exe", b"MZ\x90\x00\x03\x00powershell").unwrap();
+        let exe_report =
+            inspect_file_security("installer.exe", b"MZ\x90\x00\x03\x00powershell").unwrap();
         assert!(exe_report.is_quarantined);
         assert_eq!(exe_report.security_status, "QUARANTINED");
         assert!(exe_report.summary().contains("powershell"));

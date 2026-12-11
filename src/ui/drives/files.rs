@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub async fn drive_file_delete_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -18,9 +17,11 @@ pub async fn drive_file_delete_handler(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        let Some(info) =
+            db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
         else {
-            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id)).into_response();
+            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id))
+                .into_response();
         };
         let locked = find_locked_ancestor_folder(
             &conn,
@@ -59,7 +60,6 @@ pub async fn drive_file_delete_handler(
     }
 }
 
-
 fn detect_preview_kind(filename: &str, mime_type: &str) -> &'static str {
     let lower = filename.to_ascii_lowercase();
     if mime_type == "application/pdf" || lower.ends_with(".pdf") {
@@ -82,20 +82,13 @@ fn detect_preview_kind(filename: &str, mime_type: &str) -> &'static str {
     }
 }
 
-
 fn safe_inline_mime(mime_type: &str) -> &str {
     match mime_type {
-        "application/pdf"
-        | "image/png"
-        | "image/jpeg"
-        | "image/gif"
-        | "image/webp"
-        | "image/bmp"
-        | "image/x-icon" => mime_type,
+        "application/pdf" | "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+        | "image/bmp" | "image/x-icon" => mime_type,
         _ => "text/plain; charset=utf-8",
     }
 }
-
 
 pub async fn drive_file_preview_page(
     State(state): State<AppState>,
@@ -119,9 +112,11 @@ pub async fn drive_file_preview_page(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        let Some(info) =
+            db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
         else {
-            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id)).into_response();
+            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id))
+                .into_response();
         };
         let locked = find_locked_ancestor_folder(
             &conn,
@@ -235,7 +230,6 @@ pub async fn drive_file_preview_page(
     })
 }
 
-
 pub async fn drive_file_inline_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -256,7 +250,8 @@ pub async fn drive_file_inline_handler(
         {
             return (StatusCode::FORBIDDEN, "Access denied").into_response();
         }
-        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        let Some(info) =
+            db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
         else {
             return (StatusCode::NOT_FOUND, "File not found").into_response();
         };
@@ -306,7 +301,6 @@ pub async fn drive_file_inline_handler(
         .unwrap()
 }
 
-
 pub async fn drive_file_download_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -324,7 +318,8 @@ pub async fn drive_file_download_handler(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return (StatusCode::FORBIDDEN, "Access denied").into_response();
         };
-        let Some(info) = db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
+        let Some(info) =
+            db::get_drive_file_for_download(&conn, &drive_id, &file_id).unwrap_or(None)
         else {
             return (StatusCode::NOT_FOUND, "File not found").into_response();
         };
@@ -347,7 +342,8 @@ pub async fn drive_file_download_handler(
     }
 
     if drive.preview_only && role == DriveRole::ReadOnly {
-        return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id)).into_response();
+        return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id))
+            .into_response();
     }
 
     let blob_path = state.blob_dir.join(&blob_info.stored_blob_name);

@@ -153,13 +153,8 @@ pub fn decrypt_reader<R: Read, W: Write>(
         let next_len = read_full(&mut reader, &mut next).map_err(|e| e.to_string())?;
         let last = next_len == 0;
 
-        let plaintext = decrypt_chunk(
-            &cipher,
-            &base_nonce,
-            counter,
-            last,
-            &current[..current_len],
-        )?;
+        let plaintext =
+            decrypt_chunk(&cipher, &base_nonce, counter, last, &current[..current_len])?;
         writer.write_all(&plaintext).map_err(|e| e.to_string())?;
 
         if last {
@@ -237,7 +232,14 @@ mod tests {
 
     #[test]
     fn test_stream_roundtrip_sizes() {
-        for size in [1, 17, CHUNK_SIZE - 1, CHUNK_SIZE, CHUNK_SIZE + 1, CHUNK_SIZE * 2 + 5] {
+        for size in [
+            1,
+            17,
+            CHUNK_SIZE - 1,
+            CHUNK_SIZE,
+            CHUNK_SIZE + 1,
+            CHUNK_SIZE * 2 + 5,
+        ] {
             roundtrip(size);
         }
     }

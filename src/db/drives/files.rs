@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[allow(clippy::too_many_arguments)]
 pub fn upload_drive_file(
     conn: &Connection,
@@ -34,7 +33,6 @@ pub fn upload_drive_file(
         actor_user_id,
     )
 }
-
 
 #[allow(clippy::too_many_arguments)]
 pub fn upload_drive_file_with_security(
@@ -128,7 +126,6 @@ pub fn upload_drive_file_with_security(
     Ok((file_id, version_num))
 }
 
-
 pub fn get_drive_file_for_download(
     conn: &Connection,
     drive_id: &str,
@@ -167,7 +164,6 @@ pub fn get_drive_file_for_download(
     .optional()
 }
 
-
 pub fn record_drive_file_download(
     conn: &Connection,
     drive_id: &str,
@@ -200,7 +196,6 @@ pub fn record_drive_file_download(
     Ok(())
 }
 
-
 pub fn record_drive_file_preview(
     conn: &Connection,
     drive_id: &str,
@@ -232,7 +227,6 @@ pub fn record_drive_file_preview(
     )?;
     Ok(())
 }
-
 
 pub fn delete_drive_file(
     conn: &Connection,
@@ -276,7 +270,6 @@ pub fn delete_drive_file(
     Ok(Some(folder_id))
 }
 
-
 /// Checks out (locks) a drive file for editing by `actor_user_id`.
 /// Returns `Ok(Ok(()))` if checked out, or `Ok(Err(holder_name))` if locked by another user.
 pub fn checkout_drive_file(
@@ -301,7 +294,9 @@ pub fn checkout_drive_file(
     if let Some(hid) = holder_id
         && hid != actor_user_id
     {
-        return Ok(Err(holder_name.unwrap_or_else(|| "another user".to_string())));
+        return Ok(Err(
+            holder_name.unwrap_or_else(|| "another user".to_string())
+        ));
     }
 
     conn.execute(
@@ -324,7 +319,6 @@ pub fn checkout_drive_file(
     );
     Ok(Ok(()))
 }
-
 
 /// Releases a file checkout lock (allowed for the lock holder or a drive manager/admin).
 pub fn checkin_drive_file(
@@ -365,7 +359,6 @@ pub fn checkin_drive_file(
         Ok(false)
     }
 }
-
 
 /// Moves a drive file to another folder (`dest_folder_id = None` moves to drive root).
 pub fn move_drive_file(

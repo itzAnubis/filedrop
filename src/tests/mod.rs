@@ -32,11 +32,10 @@ fn setup_test_app() -> (Router, PathBuf) {
     (router, temp_dir)
 }
 
-
 mod admin;
 mod drives;
-mod hardening;
 mod drives_advanced;
+mod hardening;
 mod programs;
 mod security;
 mod transfers;

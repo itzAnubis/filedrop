@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub fn create_subfolder(
     conn: &Connection,
     drive_id: &str,
@@ -12,7 +11,9 @@ pub fn create_subfolder(
 ) -> Result<()> {
     let clean_name = name.trim();
     if clean_name.is_empty() {
-        return Err(rusqlite::Error::InvalidParameterName("empty folder name".into()));
+        return Err(rusqlite::Error::InvalidParameterName(
+            "empty folder name".into(),
+        ));
     }
 
     if let Some(pid) = parent_id {
@@ -61,7 +62,6 @@ pub fn create_subfolder(
     Ok(())
 }
 
-
 pub fn get_subfolder_by_id(
     conn: &Connection,
     drive_id: &str,
@@ -91,7 +91,6 @@ pub fn get_subfolder_by_id(
     .optional()
 }
 
-
 pub fn get_folder_ancestors(
     conn: &Connection,
     drive_id: &str,
@@ -116,12 +115,15 @@ pub fn get_folder_ancestors(
     Ok(chain)
 }
 
-
 pub fn list_folder_contents(
     conn: &Connection,
     drive_id: &str,
     folder_id: Option<&str>,
-) -> Result<(Vec<DriveBreadcrumb>, Vec<DriveFolderRecord>, Vec<DriveFileRecord>)> {
+) -> Result<(
+    Vec<DriveBreadcrumb>,
+    Vec<DriveFolderRecord>,
+    Vec<DriveFileRecord>,
+)> {
     // 1. Build breadcrumbs from folder_id up to root
     let mut breadcrumbs = Vec::new();
     if let Some(fid) = folder_id {
@@ -209,7 +211,6 @@ pub fn list_folder_contents(
     Ok((breadcrumbs, folders, files))
 }
 
-
 pub fn rename_subfolder(
     conn: &Connection,
     drive_id: &str,
@@ -268,7 +269,6 @@ pub fn rename_subfolder(
     Ok(true)
 }
 
-
 pub fn delete_subfolder(
     conn: &Connection,
     drive_id: &str,
@@ -325,11 +325,14 @@ pub fn delete_subfolder(
         None,
         actor_user_id,
         "DELETE",
-        &format!("Deleted folder '{}' ({} subfolder(s))", folder_name, all_folder_ids.len()),
+        &format!(
+            "Deleted folder '{}' ({} subfolder(s))",
+            folder_name,
+            all_folder_ids.len()
+        ),
     )?;
     Ok(Some(parent_id))
 }
-
 
 /// Lists all active folders in a drive with full path labels (for Move-to-Folder dropdown).
 pub fn list_all_drive_folders(conn: &Connection, drive_id: &str) -> Result<Vec<DriveFolderOption>> {
@@ -374,7 +377,6 @@ pub fn list_all_drive_folders(conn: &Connection, drive_id: &str) -> Result<Vec<D
     Ok(out)
 }
 
-
 /// Ensures nested subfolders exist for a whole-folder upload (e.g. `["Project", "Docs"]`),
 /// returning the leaf folder ID.
 pub fn ensure_subfolder_path(
@@ -405,7 +407,15 @@ pub fn ensure_subfolder_path(
             current = Some(fid);
         } else {
             let new_id = crate::crypto::generate_short_code(8);
-            create_subfolder(conn, drive_id, &new_id, current.as_deref(), clean, None, actor_user_id)?;
+            create_subfolder(
+                conn,
+                drive_id,
+                &new_id,
+                current.as_deref(),
+                clean,
+                None,
+                actor_user_id,
+            )?;
             current = Some(new_id);
         }
     }

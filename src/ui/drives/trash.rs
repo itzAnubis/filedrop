@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub async fn drive_trash_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -18,7 +17,8 @@ pub async fn drive_trash_page(
         let Some(drive) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
         };
-        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None)
+        else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
         if !role.can_edit() {
@@ -39,7 +39,6 @@ pub async fn drive_trash_page(
     })
 }
 
-
 pub async fn drive_file_restore_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -56,11 +55,14 @@ pub async fn drive_file_restore_handler(
         return Redirect::to(&format!("/drives/{}/trash?err=forbidden", drive_id)).into_response();
     }
     match db::restore_drive_file(&conn, &drive_id, &file_id, user.id) {
-        Ok(true) => Redirect::to(&format!("/drives/{}/trash?ok=trash_restored", drive_id)).into_response(),
-        _ => Redirect::to(&format!("/drives/{}/trash?err=file_not_found", drive_id)).into_response(),
+        Ok(true) => {
+            Redirect::to(&format!("/drives/{}/trash?ok=trash_restored", drive_id)).into_response()
+        }
+        _ => {
+            Redirect::to(&format!("/drives/{}/trash?err=file_not_found", drive_id)).into_response()
+        }
     }
 }
-
 
 pub async fn drive_folder_restore_handler(
     State(state): State<AppState>,
@@ -78,7 +80,10 @@ pub async fn drive_folder_restore_handler(
         return Redirect::to(&format!("/drives/{}/trash?err=forbidden", drive_id)).into_response();
     }
     match db::restore_drive_folder(&conn, &drive_id, &folder_id, user.id) {
-        Ok(true) => Redirect::to(&format!("/drives/{}/trash?ok=trash_restored", drive_id)).into_response(),
-        _ => Redirect::to(&format!("/drives/{}/trash?err=folder_not_found", drive_id)).into_response(),
+        Ok(true) => {
+            Redirect::to(&format!("/drives/{}/trash?ok=trash_restored", drive_id)).into_response()
+        }
+        _ => Redirect::to(&format!("/drives/{}/trash?err=folder_not_found", drive_id))
+            .into_response(),
     }
 }

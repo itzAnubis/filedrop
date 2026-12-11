@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 pub(crate) use crate::db::UserRecord;
-pub(crate) use rusqlite::{params, Connection, OptionalExtension, Result};
+pub(crate) use rusqlite::{Connection, OptionalExtension, Result, params};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DriveRole {
@@ -229,7 +229,6 @@ pub struct DriveEventRecord {
     pub details: String,
     pub created_at: String,
 }
-
 
 mod access;
 mod drive_admin;

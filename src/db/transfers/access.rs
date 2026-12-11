@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub fn get_transfer_gate_info(
     conn: &Connection,
     transfer_id: &str,
@@ -55,7 +54,6 @@ pub fn get_transfer_gate_info(
     }
 }
 
-
 pub fn record_recipient_view(
     conn: &Connection,
     transfer_id: &str,
@@ -85,12 +83,7 @@ pub fn record_recipient_view(
     Ok(())
 }
 
-
-pub fn record_recipient_download(
-    conn: &Connection,
-    transfer_id: &str,
-    user_id: i64,
-) -> Result<()> {
+pub fn record_recipient_download(conn: &Connection, transfer_id: &str, user_id: i64) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO transfer_recipients (transfer_id, user_id, is_explicit) VALUES (?1, ?2, 0)",
         params![transfer_id, user_id],
@@ -105,7 +98,6 @@ pub fn record_recipient_download(
     )?;
     Ok(())
 }
-
 
 pub fn list_transfer_recipients(
     conn: &Connection,
@@ -132,7 +124,6 @@ pub fn list_transfer_recipients(
     })?;
     rows.collect()
 }
-
 
 pub fn is_explicit_recipient(conn: &Connection, transfer_id: &str, user_id: i64) -> bool {
     conn.query_row(

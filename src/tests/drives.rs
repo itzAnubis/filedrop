@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[tokio::test]
 async fn test_shared_drive_end_to_end() {
     let (app, temp_dir) = setup_test_app();
@@ -135,7 +134,6 @@ async fn test_shared_drive_end_to_end() {
     let _ = fs::remove_dir_all(temp_dir);
 }
 
-
 #[tokio::test]
 async fn test_admin_update_user_and_multi_department() {
     let (app, temp_dir) = setup_test_app();
@@ -212,7 +210,6 @@ async fn test_admin_update_user_and_multi_department() {
 
     let _ = fs::remove_dir_all(temp_dir);
 }
-
 
 #[tokio::test]
 async fn test_bound_ip_and_shared_drive_lock_reset_and_preview_only() {

@@ -1,13 +1,13 @@
 use super::*;
 
-
 pub async fn drive_rename_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(drive_id): Path<String>,
     Form(form): Form<RenameForm>,
 ) -> Response {
-    let redirect_to = sanitize_return_to(&form.return_to, &drive_id, &format!("/drives/{}", drive_id));
+    let redirect_to =
+        sanitize_return_to(&form.return_to, &drive_id, &format!("/drives/{}", drive_id));
     let Some(user) = extract_auth_user(&state, &headers) else {
         return Redirect::to("/login?next=/drives").into_response();
     };
@@ -32,7 +32,8 @@ pub async fn drive_rename_handler(
 
     let clean_name = form.name.trim();
     if clean_name.is_empty() || clean_name.chars().count() > 80 {
-        return Redirect::to(&append_query(&redirect_to, "err", "empty_drive_name")).into_response();
+        return Redirect::to(&append_query(&redirect_to, "err", "empty_drive_name"))
+            .into_response();
     }
 
     let ok = {
@@ -45,7 +46,6 @@ pub async fn drive_rename_handler(
         Redirect::to(&append_query(&redirect_to, "err", "rename_failed")).into_response()
     }
 }
-
 
 pub async fn drive_delete_handler(
     State(state): State<AppState>,
@@ -84,7 +84,6 @@ pub async fn drive_delete_handler(
         Redirect::to("/drives?err=db_error").into_response()
     }
 }
-
 
 pub async fn drive_mkdir_handler(
     State(state): State<AppState>,
@@ -139,7 +138,9 @@ pub async fn drive_mkdir_handler(
         }
         match crypto::hash_pin(raw_pw) {
             Ok(h) => Some(h),
-            Err(_) => return Redirect::to(&format!("{}?err=pw_hash_failed", back_url)).into_response(),
+            Err(_) => {
+                return Redirect::to(&format!("{}?err=pw_hash_failed", back_url)).into_response();
+            }
         }
     } else {
         None
@@ -166,7 +167,6 @@ pub async fn drive_mkdir_handler(
     Redirect::to(&format!("{}?ok=folder_created", back_url)).into_response()
 }
 
-
 pub async fn folder_rename_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -187,8 +187,10 @@ pub async fn folder_rename_handler(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None) else {
-            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response();
+        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None)
+        else {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
+                .into_response();
         };
         let locked = find_locked_ancestor_folder(
             &conn,
@@ -229,7 +231,6 @@ pub async fn folder_rename_handler(
     }
 }
 
-
 pub async fn folder_delete_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -247,8 +248,10 @@ pub async fn folder_delete_handler(
         let Some(r) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None) else {
-            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response();
+        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None)
+        else {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
+                .into_response();
         };
         let locked = find_locked_ancestor_folder(
             &conn,

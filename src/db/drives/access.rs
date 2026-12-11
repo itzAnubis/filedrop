@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[allow(clippy::too_many_arguments)]
 pub fn create_shared_drive(
     conn: &Connection,
@@ -58,7 +57,6 @@ pub fn create_shared_drive(
     Ok(())
 }
 
-
 pub fn resolve_user_drive_role(
     conn: &Connection,
     drive_id: &str,
@@ -103,7 +101,6 @@ pub fn resolve_user_drive_role(
     Ok(best)
 }
 
-
 pub fn get_drive_by_id(conn: &Connection, drive_id: &str) -> Result<Option<SharedDriveRecord>> {
     conn.query_row(
         "SELECT id, name, previous_name, description, created_by, password_hash, preview_only,
@@ -132,8 +129,10 @@ pub fn get_drive_by_id(conn: &Connection, drive_id: &str) -> Result<Option<Share
     .optional()
 }
 
-
-pub fn list_accessible_drives(conn: &Connection, user: &UserRecord) -> Result<Vec<SharedDriveSummary>> {
+pub fn list_accessible_drives(
+    conn: &Connection,
+    user: &UserRecord,
+) -> Result<Vec<SharedDriveSummary>> {
     let mut stmt = conn.prepare(
         "SELECT d.id, d.name, d.previous_name, d.description, d.password_hash IS NOT NULL,
                 d.preview_only, d.current_revision, d.is_locked, d.created_at,
@@ -212,7 +211,6 @@ pub fn list_accessible_drives(conn: &Connection, user: &UserRecord) -> Result<Ve
     Ok(out)
 }
 
-
 pub fn record_drive_unlock_attempt(
     conn: &Connection,
     drive_id: &str,
@@ -264,7 +262,6 @@ pub fn record_drive_unlock_attempt(
     Ok(())
 }
 
-
 pub fn reset_drive_lock(conn: &Connection, drive_id: &str, actor_user_id: i64) -> Result<()> {
     conn.execute(
         "UPDATE shared_drives SET failed_unlock_attempts = 0, is_locked = 0 WHERE id = ?1",
@@ -289,7 +286,6 @@ pub fn reset_drive_lock(conn: &Connection, drive_id: &str, actor_user_id: i64) -
     Ok(())
 }
 
-
 pub fn record_folder_unlock_attempt(
     conn: &Connection,
     drive_id: &str,
@@ -304,9 +300,15 @@ pub fn record_folder_unlock_attempt(
         |row| row.get(0),
     )?;
     let (action, detail) = if success {
-        ("UNLOCK_OK", format!("Unlocked folder '{}' with PIN", folder_name))
+        (
+            "UNLOCK_OK",
+            format!("Unlocked folder '{}' with PIN", folder_name),
+        )
     } else {
-        ("UNLOCK_FAIL", format!("Invalid PIN attempt for folder '{}'", folder_name))
+        (
+            "UNLOCK_FAIL",
+            format!("Invalid PIN attempt for folder '{}'", folder_name),
+        )
     };
     log_drive_event(
         conn,

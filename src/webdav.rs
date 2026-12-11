@@ -22,8 +22,7 @@ use chrono::DateTime;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
-const DAV_ALLOW: &str =
-    "OPTIONS, GET, HEAD, PROPFIND, PUT, MKCOL, DELETE, MOVE, LOCK, UNLOCK";
+const DAV_ALLOW: &str = "OPTIONS, GET, HEAD, PROPFIND, PUT, MKCOL, DELETE, MOVE, LOCK, UNLOCK";
 
 #[derive(Debug)]
 enum DavError {
@@ -115,20 +114,14 @@ async fn handle_inner(
 
     match method.as_str() {
         "PROPFIND" => propfind(&state, &user, &segments, &headers),
-        "GET" | "HEAD" => {
-            get_file(&state, &user, &segments, method == Method::HEAD).await
-        }
+        "GET" | "HEAD" => get_file(&state, &user, &segments, method == Method::HEAD).await,
         "PUT" => put_file(&state, &user, &segments, body).await,
         "MKCOL" => mkcol(&state, &user, &segments),
         "DELETE" => delete_resource(&state, &user, &segments),
         "MOVE" => move_resource(&state, &user, &segments, &headers),
         "LOCK" => lock_resource(&raw_path),
         "UNLOCK" => StatusCode::NO_CONTENT.into_response(),
-        _ => (
-            StatusCode::METHOD_NOT_ALLOWED,
-            [(header::ALLOW, DAV_ALLOW)],
-        )
-            .into_response(),
+        _ => (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, DAV_ALLOW)]).into_response(),
     }
 }
 
@@ -155,11 +148,7 @@ fn unauthorized() -> Response {
         .into_response()
 }
 
-fn authenticate(
-    state: &AppState,
-    headers: &HeaderMap,
-    addr: SocketAddr,
-) -> Option<db::UserRecord> {
+fn authenticate(state: &AppState, headers: &HeaderMap, addr: SocketAddr) -> Option<db::UserRecord> {
     let (username, password) = basic_credentials(headers)?;
     let client_ip = extract_client_ip(headers, addr);
     let conn = state.db.lock().ok()?;
@@ -261,9 +250,8 @@ fn resolve(
     let mut folder_id: Option<String> = None;
     for (index, segment) in segments.iter().enumerate().skip(1) {
         let is_last = index == segments.len() - 1;
-        let (_, folders, files) =
-            db::list_folder_contents(conn, drive_id, folder_id.as_deref())
-                .map_err(|_| DavError::NotFound)?;
+        let (_, folders, files) = db::list_folder_contents(conn, drive_id, folder_id.as_deref())
+            .map_err(|_| DavError::NotFound)?;
 
         if let Some(folder) = folders.into_iter().find(|folder| folder.name == *segment) {
             if folder.has_password {
@@ -428,9 +416,7 @@ fn render_multistatus(children: &[DavChild]) -> String {
             escape(&child.display_name)
         ));
         if child.is_collection {
-            xml.push_str(
-                "        <D:resourcetype><D:collection/></D:resourcetype>\n",
-            );
+            xml.push_str("        <D:resourcetype><D:collection/></D:resourcetype>\n");
         } else {
             xml.push_str("        <D:resourcetype/>\n");
             if let Some(size) = child.size {
@@ -458,7 +444,9 @@ fn render_multistatus(children: &[DavChild]) -> String {
                 http_date(modified)
             ));
         }
-        xml.push_str("      </D:prop>\n      <D:status>HTTP/1.1 200 OK</D:status>\n    </D:propstat>\n");
+        xml.push_str(
+            "      </D:prop>\n      <D:status>HTTP/1.1 200 OK</D:status>\n    </D:propstat>\n",
+        );
         xml.push_str("  </D:response>\n");
     }
     xml.push_str("</D:multistatus>");
@@ -478,10 +466,11 @@ async fn get_file(
             Err(err) => return err.into_response(),
         };
         match target {
-            DavTarget::File {
-                drive_id, file, ..
-            } => (drive_id, file),
-            _ => return (StatusCode::METHOD_NOT_ALLOWED, "GET requires a file path").into_response(),
+            DavTarget::File { drive_id, file, .. } => (drive_id, file),
+            _ => {
+                return (StatusCode::METHOD_NOT_ALLOWED, "GET requires a file path")
+                    .into_response();
+            }
         }
     };
 
@@ -615,7 +604,15 @@ async fn put_file(
         let drive = db::get_drive_by_id(&conn, &drive_id).ok().flatten();
         let quota = drive.and_then(|drive| drive.quota_bytes);
         let used = db::get_drive_used_bytes(&conn, &drive_id).unwrap_or(0);
-        (drive_id, folder_id, filename, role, quota, used, existing.is_some())
+        (
+            drive_id,
+            folder_id,
+            filename,
+            role,
+            quota,
+            used,
+            existing.is_some(),
+        )
     };
     let _ = role;
 
@@ -635,8 +632,8 @@ async fn put_file(
 
     let data = body.to_vec();
     let master_key = state.master_key;
-    let encrypted = tokio::task::spawn_blocking(move || crypto::encrypt_bytes(&data, &master_key))
-        .await;
+    let encrypted =
+        tokio::task::spawn_blocking(move || crypto::encrypt_bytes(&data, &master_key)).await;
     let (ciphertext, nonce_hex) = match encrypted {
         Ok(Ok(value)) => value,
         _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -728,7 +725,9 @@ fn delete_resource(state: &AppState, user: &db::UserRecord, segments: &[String])
 
     match target {
         DavTarget::File { drive_id, file, .. } => {
-            let role = db::resolve_user_drive_role(&conn, &drive_id, user).ok().flatten();
+            let role = db::resolve_user_drive_role(&conn, &drive_id, user)
+                .ok()
+                .flatten();
             if !role.is_some_and(|role| role.can_edit()) {
                 return StatusCode::FORBIDDEN.into_response();
             }
@@ -743,7 +742,9 @@ fn delete_resource(state: &AppState, user: &db::UserRecord, segments: &[String])
             folder_id,
             ..
         } => {
-            let role = db::resolve_user_drive_role(&conn, &drive_id, user).ok().flatten();
+            let role = db::resolve_user_drive_role(&conn, &drive_id, user)
+                .ok()
+                .flatten();
             if !role.is_some_and(|role| role.can_edit()) {
                 return StatusCode::FORBIDDEN.into_response();
             }
@@ -763,7 +764,10 @@ fn move_resource(
     segments: &[String],
     headers: &HeaderMap,
 ) -> Response {
-    let Some(destination) = headers.get("Destination").and_then(|value| value.to_str().ok()) else {
+    let Some(destination) = headers
+        .get("Destination")
+        .and_then(|value| value.to_str().ok())
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let destination_path = if let Some(index) = destination.find("/dav/") {
@@ -818,8 +822,13 @@ fn move_resource(
         Err(err) => return err.into_response(),
     }
 
-    match db::move_drive_file(&conn, &source_drive, &file.id, destination_folder.as_deref(), user.id)
-    {
+    match db::move_drive_file(
+        &conn,
+        &source_drive,
+        &file.id,
+        destination_folder.as_deref(),
+        user.id,
+    ) {
         Ok(true) => StatusCode::CREATED.into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),

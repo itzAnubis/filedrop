@@ -112,11 +112,7 @@ impl DbPool {
     }
 
     pub fn lock(&self) -> Result<DbGuard<'_>, DbPoolError> {
-        let mut state = self
-            .inner
-            .state
-            .lock()
-            .map_err(|_| DbPoolError)?;
+        let mut state = self.inner.state.lock().map_err(|_| DbPoolError)?;
 
         loop {
             if let Some(conn) = state.idle.pop() {

@@ -9,46 +9,49 @@ pub use pool::DbPool;
 
 #[cfg(test)]
 pub use audit::list_audit_logs;
-pub use audit::{log_audit_event, query_audit_logs, verify_audit_chain, AuditFilter, AuditLogEntry};
-pub use programs::{
-    create_program, create_program_folder, get_program_by_id, get_program_folder_breadcrumbs,
-    get_program_folder_by_id, list_all_program_folder_options, list_program_categories,
-    list_program_subfolders, list_programs_filtered, record_program_download, soft_delete_program,
-    soft_delete_program_folder, NewProgram, ProgramBreadcrumb, ProgramFolderOption,
-    ProgramFolderRecord, ProgramRecord,
+pub use audit::{
+    AuditFilter, AuditLogEntry, log_audit_event, query_audit_logs, verify_audit_chain,
 };
 pub use drives::{
-    checkin_drive_file, checkout_drive_file, collect_folder_zip_entries,
-    collect_selected_zip_entries, create_shared_drive, create_subfolder, delete_drive_file,
-    delete_shared_drive, delete_subfolder, ensure_subfolder_path, get_drive_by_id,
-    get_drive_file_for_download, get_drive_file_version_for_download, get_drive_used_bytes,
-    get_drives_state_version, get_folder_ancestors, get_subfolder_by_id, list_accessible_drives,
-    list_all_drive_folders, list_drive_events, list_drive_file_versions, list_drive_trash,
-    list_folder_contents, move_drive_file, record_drive_file_download, record_drive_file_preview,
+    DriveBreadcrumb, DriveEventRecord, DriveFileBlobInfo, DriveFileVersionRecord,
+    DriveFolderOption, DriveFolderRecord, DriveRole, DriveTrashFile, DriveTrashFolder,
+    DriveZipEntry, GlobalDriveHit, SharedDriveRecord, checkin_drive_file, checkout_drive_file,
+    collect_folder_zip_entries, collect_selected_zip_entries, create_shared_drive,
+    create_subfolder, delete_drive_file, delete_shared_drive, delete_subfolder,
+    ensure_subfolder_path, get_drive_by_id, get_drive_file_for_download,
+    get_drive_file_version_for_download, get_drive_used_bytes, get_drives_state_version,
+    get_folder_ancestors, get_subfolder_by_id, list_accessible_drives, list_all_drive_folders,
+    list_drive_events, list_drive_file_versions, list_drive_trash, list_folder_contents,
+    move_drive_file, record_drive_file_download, record_drive_file_preview,
     record_drive_unlock_attempt, record_folder_unlock_attempt, rename_shared_drive,
     rename_subfolder, reset_drive_lock, resolve_user_drive_role, restore_drive_file,
     restore_drive_folder, rollback_drive_file_version, search_accessible_drive_files,
-    upload_drive_file_with_security, DriveBreadcrumb, DriveEventRecord, DriveFileBlobInfo,
-    DriveFileVersionRecord, DriveFolderOption, DriveFolderRecord, DriveRole, DriveTrashFile,
-    DriveTrashFolder, DriveZipEntry, GlobalDriveHit, SharedDriveRecord,
+    upload_drive_file_with_security,
+};
+pub use programs::{
+    NewProgram, ProgramBreadcrumb, ProgramFolderOption, ProgramFolderRecord, ProgramRecord,
+    create_program, create_program_folder, get_program_by_id, get_program_folder_breadcrumbs,
+    get_program_folder_by_id, list_all_program_folder_options, list_program_categories,
+    list_program_subfolders, list_programs_filtered, record_program_download, soft_delete_program,
+    soft_delete_program_folder,
 };
 pub use transfers::{
+    CommandStats, DepartmentStat, NewTransfer, RecipientActivity, StorageBreakdown,
+    ThreadTransferItem, TopSenderStat, TransferGateInfo, TransferSummary, TrashTransferItem,
     archive_transfer, create_transfer, department_matches, get_command_stats,
     get_storage_breakdown, get_transfer_gate_info, get_transfers_state_version,
     is_explicit_recipient, list_deleted_transfers, list_department_stats, list_recipient_inbox,
     list_recipient_inbox_page, list_sender_vault, list_sender_vault_page, list_thread_transfers,
-    list_top_senders, list_transfer_recipients,
-    purge_old_blobs, record_recipient_download, record_recipient_view, restore_deleted_transfer,
-    restore_transfer, revoke_transfer, soft_delete_transfer, sync_archived_transfers,
-    CommandStats, DepartmentStat, NewTransfer, RecipientActivity, StorageBreakdown,
-    ThreadTransferItem, TopSenderStat, TransferGateInfo, TransferSummary, TrashTransferItem,
+    list_top_senders, list_transfer_recipients, purge_old_blobs, record_recipient_download,
+    record_recipient_view, restore_deleted_transfer, restore_transfer, revoke_transfer,
+    soft_delete_transfer, sync_archived_transfers,
 };
 pub use users::{
-    count_active_admins, count_users, create_user, create_user_with_mac,
-    delete_department_and_users, get_user_by_id, get_user_by_username, list_active_users,
-    list_departments, list_departments_with_counts, list_users, normalize_departments,
-    parse_departments, record_user_network_info, set_user_active, soft_delete_user,
-    update_user_password, update_user_with_mac, DepartmentInfo, UserRecord,
+    DepartmentInfo, UserRecord, count_active_admins, count_users, create_user,
+    create_user_with_mac, delete_department_and_users, get_user_by_id, get_user_by_username,
+    list_active_users, list_departments, list_departments_with_counts, list_users,
+    normalize_departments, parse_departments, record_user_network_info, set_user_active,
+    soft_delete_user, update_user_password, update_user_with_mac,
 };
 
 use rusqlite::{Connection, Result};
@@ -232,7 +235,10 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         [],
     );
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN blob_purged_at TEXT", []);
-    let _ = conn.execute("ALTER TABLE transfers ADD COLUMN parent_transfer_id TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE transfers ADD COLUMN parent_transfer_id TEXT",
+        [],
+    );
     let _ = conn.execute("ALTER TABLE transfers ADD COLUMN thread_id TEXT", []);
     let _ = conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_transfers_thread ON transfers(thread_id, created_at)",

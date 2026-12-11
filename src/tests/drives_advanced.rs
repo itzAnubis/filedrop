@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[tokio::test]
 async fn test_folder_pin_rename_old_name_delete_and_preview() {
     let (app, state, temp_dir) = setup_test_app_with_state();
@@ -621,7 +620,6 @@ async fn test_folder_pin_rename_old_name_delete_and_preview() {
     let _ = fs::remove_dir_all(temp_dir);
 }
 
-
 #[tokio::test]
 async fn test_conditional_live_refresh_204_and_200_on_change() {
     let (app, state, temp_dir) = setup_test_app_with_state();
@@ -846,7 +844,6 @@ async fn test_conditional_live_refresh_204_and_200_on_change() {
 
     let _ = fs::remove_dir_all(temp_dir);
 }
-
 
 #[tokio::test]
 async fn test_preferred_lan_ip_1_55_2_or_192_168_1_and_mac_saving() {

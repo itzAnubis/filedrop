@@ -1,7 +1,7 @@
 use crate::{crypto, db, state::AppState};
 use axum::{
     extract::Multipart,
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     response::Response,
 };
 use chrono::{Duration, Utc};
@@ -161,7 +161,9 @@ async fn process_multipart_upload_inner(
                     for part in v.split([',', '\u{060C}']) {
                         let trimmed = part.trim();
                         if !trimmed.is_empty()
-                            && !target_departments.iter().any(|d| d.to_lowercase() == trimmed.to_lowercase())
+                            && !target_departments
+                                .iter()
+                                .any(|d| d.to_lowercase() == trimmed.to_lowercase())
                         {
                             target_departments.push(trimmed.to_string());
                         }
@@ -466,8 +468,7 @@ pub async fn execute_download(
         let master_key = state.master_key;
         Some(
             tokio::task::spawn_blocking(move || {
-                let ciphertext =
-                    fs::read(&legacy_path).map_err(|_| DownloadError::MissingBlob)?;
+                let ciphertext = fs::read(&legacy_path).map_err(|_| DownloadError::MissingBlob)?;
                 crypto::decrypt_bytes(&ciphertext, &legacy_nonce, &master_key)
                     .map_err(DownloadError::DecryptFailed)
             })

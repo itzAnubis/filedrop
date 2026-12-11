@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub fn list_drive_events(
     conn: &Connection,
     drive_id: &str,
@@ -30,7 +29,6 @@ pub fn list_drive_events(
     }
     Ok(out)
 }
-
 
 /// Lists all versions of a file in a shared drive (newest first).
 #[allow(clippy::type_complexity)]
@@ -75,7 +73,6 @@ pub fn list_drive_file_versions(
     Ok(Some((file_name, folder_id, versions)))
 }
 
-
 /// Loads blob info for a specific historical version of a drive file.
 pub fn get_drive_file_version_for_download(
     conn: &Connection,
@@ -115,7 +112,6 @@ pub fn get_drive_file_version_for_download(
     )
     .optional()
 }
-
 
 /// Rolls back `drive_files.current_version` to an existing version number and logs a ROLLBACK event.
 pub fn rollback_drive_file_version(

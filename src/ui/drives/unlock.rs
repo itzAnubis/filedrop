@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub async fn drive_unlock_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -42,7 +41,8 @@ pub async fn drive_unlock_handler(
     }
 
     if !valid {
-        return Redirect::to(&append_query(&redirect_to, "err", "invalid_drive_pw")).into_response();
+        return Redirect::to(&append_query(&redirect_to, "err", "invalid_drive_pw"))
+            .into_response();
     }
 
     let exp_unix = (Utc::now() + Duration::minutes(30)).timestamp();
@@ -62,7 +62,6 @@ pub async fn drive_unlock_handler(
         .unwrap()
 }
 
-
 pub async fn drive_lock_handler(Path(drive_id): Path<String>) -> Response {
     let clear_cookie = format!(
         "{}=; Path=/drives/{}; HttpOnly; SameSite=Lax; Max-Age=0",
@@ -76,7 +75,6 @@ pub async fn drive_lock_handler(Path(drive_id): Path<String>) -> Response {
         .body(axum::body::Body::empty())
         .unwrap()
 }
-
 
 pub async fn drive_reset_lock_handler(
     State(state): State<AppState>,
@@ -102,7 +100,6 @@ pub async fn drive_reset_lock_handler(
     Redirect::to(&format!("/drives/{}?ok=drive_unlocked", drive_id)).into_response()
 }
 
-
 pub async fn folder_unlock_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -126,8 +123,10 @@ pub async fn folder_unlock_handler(
         {
             return Redirect::to("/drives?err=forbidden").into_response();
         }
-        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None) else {
-            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response();
+        let Some(fld) = db::get_subfolder_by_id(&conn, &drive_id, &folder_id).unwrap_or(None)
+        else {
+            return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
+                .into_response();
         };
         (d, fld)
     };
@@ -154,7 +153,8 @@ pub async fn folder_unlock_handler(
     }
 
     if !valid {
-        return Redirect::to(&append_query(&redirect_to, "err", "invalid_folder_pw")).into_response();
+        return Redirect::to(&append_query(&redirect_to, "err", "invalid_folder_pw"))
+            .into_response();
     }
 
     let exp_unix = (Utc::now() + Duration::minutes(30)).timestamp();
@@ -175,10 +175,7 @@ pub async fn folder_unlock_handler(
         .unwrap()
 }
 
-
-pub async fn folder_lock_handler(
-    Path((drive_id, folder_id)): Path<(String, String)>,
-) -> Response {
+pub async fn folder_lock_handler(Path((drive_id, folder_id)): Path<(String, String)>) -> Response {
     let clear_cookie = format!(
         "{}=; Path=/drives/{}; HttpOnly; SameSite=Lax; Max-Age=0",
         folder_cookie_name(&folder_id),
@@ -186,7 +183,10 @@ pub async fn folder_lock_handler(
     );
     Response::builder()
         .status(StatusCode::SEE_OTHER)
-        .header(header::LOCATION, format!("/drives/{}?ok=folder_locked", drive_id))
+        .header(
+            header::LOCATION,
+            format!("/drives/{}?ok=folder_locked", drive_id),
+        )
         .header(header::SET_COOKIE, clear_cookie)
         .body(axum::body::Body::empty())
         .unwrap()

@@ -58,11 +58,7 @@ impl BlobBody {
 
 /// Opens a blob as either a streaming body (chunked format) or an in-memory
 /// body (legacy whole-file format).
-pub fn read_blob_body(
-    path: PathBuf,
-    nonce_hex: String,
-    key: [u8; 32],
-) -> Result<BlobBody, String> {
+pub fn read_blob_body(path: PathBuf, nonce_hex: String, key: [u8; 32]) -> Result<BlobBody, String> {
     if !path.is_file() {
         return Err("Encrypted blob missing".to_string());
     }

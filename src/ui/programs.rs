@@ -6,10 +6,10 @@ use crate::{
 };
 use askama::Template;
 use axum::{
-    extract::{ConnectInfo, Multipart, Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Redirect, Response},
     Form,
+    extract::{ConnectInfo, Multipart, Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
 use std::{fs, net::SocketAddr};
@@ -115,11 +115,12 @@ pub async fn programs_page(
         } else {
             (Vec::new(), None)
         };
-        let flds = db::list_program_subfolders(&conn, folder_opt, &selected_sort).unwrap_or_default();
+        let flds =
+            db::list_program_subfolders(&conn, folder_opt, &selected_sort).unwrap_or_default();
         let all_f = db::list_all_program_folder_options(&conn).unwrap_or_default();
         let cats = db::list_program_categories(&conn).unwrap_or_default();
-        let progs =
-            db::list_programs_filtered(&conn, folder_opt, cat_opt, &selected_sort).unwrap_or_default();
+        let progs = db::list_programs_filtered(&conn, folder_opt, cat_opt, &selected_sort)
+            .unwrap_or_default();
 
         if !headers.contains_key("HX-Request") {
             let (target_id, details) = match (folder_opt, folder_name.as_deref()) {
@@ -449,11 +450,9 @@ pub async fn programs_download_handler(
     };
 
     let blob_path = state.blob_dir.join(&prog.stored_blob_name);
-    let Ok(body) = crate::http_stream::read_blob_body(
-        blob_path,
-        prog.nonce_hex.clone(),
-        state.master_key,
-    ) else {
+    let Ok(body) =
+        crate::http_stream::read_blob_body(blob_path, prog.nonce_hex.clone(), state.master_key)
+    else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Decryption failed").into_response();
     };
 
@@ -491,9 +490,7 @@ pub async fn programs_delete_handler(
     let conn = state.db.lock().unwrap();
     let existing = db::get_program_by_id(&conn, &id).ok().flatten();
     let folder_id = existing.as_ref().and_then(|p| p.folder_id.clone());
-    let title = existing
-        .map(|p| p.title)
-        .unwrap_or_else(|| id.clone());
+    let title = existing.map(|p| p.title).unwrap_or_else(|| id.clone());
     if db::soft_delete_program(&conn, &id).unwrap_or(false) {
         let _ = db::log_audit_event(
             &conn,

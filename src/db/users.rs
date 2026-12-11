@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, Result};
+use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,7 +74,11 @@ pub struct DepartmentInfo {
 }
 
 pub fn count_users(conn: &Connection) -> Result<i64> {
-    conn.query_row("SELECT COUNT(*) FROM users WHERE deleted_at IS NULL", [], |r| r.get(0))
+    conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL",
+        [],
+        |r| r.get(0),
+    )
 }
 
 pub fn count_active_admins(conn: &Connection) -> Result<i64> {
@@ -152,7 +156,11 @@ pub fn set_user_active(conn: &Connection, user_id: i64, is_active: bool) -> Resu
     Ok(changed > 0)
 }
 
-pub fn update_user_password(conn: &Connection, user_id: i64, new_password_hash: &str) -> Result<bool> {
+pub fn update_user_password(
+    conn: &Connection,
+    user_id: i64,
+    new_password_hash: &str,
+) -> Result<bool> {
     let changed = conn.execute(
         "UPDATE users SET password_hash = ?1, session_epoch = session_epoch + 1 WHERE id = ?2 AND deleted_at IS NULL",
         params![new_password_hash, user_id],
@@ -186,7 +194,10 @@ pub fn soft_delete_user(
             Some(actor_id),
             actor_ip,
             "SOFT_DELETED",
-            &format!("Soft-deleted user '{}' ({})", target.username, target.full_name),
+            &format!(
+                "Soft-deleted user '{}' ({})",
+                target.username, target.full_name
+            ),
         );
         Ok(true)
     } else {
@@ -272,7 +283,11 @@ pub fn parse_departments(raw: &str) -> Vec<String> {
     for part in raw.split([',', '\u{060C}']) {
         let trimmed = part.trim();
         let trimmed_lower = trimmed.to_lowercase();
-        if !trimmed.is_empty() && !out.iter().any(|d: &String| d.to_lowercase() == trimmed_lower) {
+        if !trimmed.is_empty()
+            && !out
+                .iter()
+                .any(|d: &String| d.to_lowercase() == trimmed_lower)
+        {
             out.push(trimmed.to_string());
         }
     }

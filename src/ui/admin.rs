@@ -1,4 +1,4 @@
-use super::{render_html, translate_flash, DashboardQuery};
+use super::{DashboardQuery, render_html, translate_flash};
 use crate::{
     auth::{
         extract_auth_user, extract_client_ip, extract_client_mac, is_rtl_request,
@@ -9,10 +9,10 @@ use crate::{
 };
 use askama::Template;
 use axum::{
-    extract::{ConnectInfo, Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Redirect, Response},
     Form,
+    extract::{ConnectInfo, Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
 use std::net::SocketAddr;
@@ -158,7 +158,11 @@ pub async fn admin_stats_page(
         return Redirect::to("/login?next=/admin/stats").into_response();
     };
     if user.role != "admin" && user.role != "officer" {
-        return (StatusCode::FORBIDDEN, "Forbidden: Officer or Admin role required").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "Forbidden: Officer or Admin role required",
+        )
+            .into_response();
     }
 
     let is_rtl = is_rtl_request(&headers);
@@ -207,19 +211,22 @@ pub async fn admin_purge_blobs(
         || form.include_expired.as_deref() == Some("on")
         || form.include_expired.as_deref() == Some("true");
     let conn = state.db.lock().unwrap();
-    match db::purge_old_blobs(&conn, &state.blob_dir, form.older_than_days, include_expired) {
-        Ok((count, freed_bytes)) => {
-            Redirect::to(&format!("/admin/stats?ok=blobs_purged:{}:{}", count, freed_bytes))
-                .into_response()
-        }
+    match db::purge_old_blobs(
+        &conn,
+        &state.blob_dir,
+        form.older_than_days,
+        include_expired,
+    ) {
+        Ok((count, freed_bytes)) => Redirect::to(&format!(
+            "/admin/stats?ok=blobs_purged:{}:{}",
+            count, freed_bytes
+        ))
+        .into_response(),
         Err(_) => Redirect::to("/admin/stats?err=disk_error").into_response(),
     }
 }
 
-pub async fn admin_backup_db(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+pub async fn admin_backup_db(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
         return Redirect::to("/login?next=/admin/stats").into_response();
     };
@@ -228,7 +235,11 @@ pub async fn admin_backup_db(
     }
 
     let ts = chrono::Utc::now().format("%Y%m%d_%H%M%S");
-    let tmp_path = std::env::temp_dir().join(format!("filedrop_backup_{}_{}.db", ts, uuid::Uuid::new_v4()));
+    let tmp_path = std::env::temp_dir().join(format!(
+        "filedrop_backup_{}_{}.db",
+        ts,
+        uuid::Uuid::new_v4()
+    ));
     let escaped = tmp_path.to_string_lossy().replace('\'', "''");
 
     let vacuum_res = {
@@ -280,7 +291,11 @@ pub async fn admin_audit_page(
         return Redirect::to("/login?next=/admin/audit").into_response();
     };
     if user.role != "admin" && user.role != "officer" {
-        return (StatusCode::FORBIDDEN, "Forbidden: Officer or Admin role required").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "Forbidden: Officer or Admin role required",
+        )
+            .into_response();
     }
 
     let selected_action = q.action.clone().unwrap_or_default();
@@ -341,7 +356,11 @@ pub async fn admin_audit_export_csv(
         return Redirect::to("/login?next=/admin/audit").into_response();
     };
     if user.role != "admin" && user.role != "officer" {
-        return (StatusCode::FORBIDDEN, "Forbidden: Officer or Admin role required").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "Forbidden: Officer or Admin role required",
+        )
+            .into_response();
     }
 
     let filter = db::AuditFilter {
@@ -356,7 +375,9 @@ pub async fn admin_audit_export_csv(
         db::query_audit_logs(&conn, &filter, 50_000, 0).unwrap_or_else(|_| (Vec::new(), 0));
 
     // UTF-8 BOM so Excel opens Arabic characters cleanly
-    let mut csv = String::from("\u{FEFF}id,created_at,action,actor_username,actor_ip,actor_mac,transfer_id,details,row_hash\r\n");
+    let mut csv = String::from(
+        "\u{FEFF}id,created_at,action,actor_username,actor_ip,actor_mac,transfer_id,details,row_hash\r\n",
+    );
     for log in logs {
         let actor = log.actor_username.as_deref().unwrap_or("SYSTEM");
         let mac = log.actor_mac.as_deref().unwrap_or("");
@@ -448,7 +469,10 @@ pub async fn admin_create_user(
 
     let mac_address = normalize_mac_address(&form.mac_address);
 
-    let combined_depts = format!("{},{},{}", form.departments, form.department, form.new_department);
+    let combined_depts = format!(
+        "{},{},{}",
+        form.departments, form.department, form.new_department
+    );
     let resolved_dept = db::normalize_departments(&combined_depts);
 
     if resolved_dept.is_empty() {

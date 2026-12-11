@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// Recursively collects all non-deleted files in a folder (or entire drive if `folder_id` is None)
 /// for ZIP download, skipping password-locked subfolders.
 pub fn collect_folder_zip_entries(
@@ -55,13 +54,13 @@ pub fn collect_folder_zip_entries(
         } else {
             format!("{}/{}", prefix, sub_name)
         };
-        let mut child_entries = collect_folder_zip_entries(conn, drive_id, Some(&sub_id), &next_prefix)?;
+        let mut child_entries =
+            collect_folder_zip_entries(conn, drive_id, Some(&sub_id), &next_prefix)?;
         out.append(&mut child_entries);
     }
 
     Ok(out)
 }
-
 
 /// Collects blob info for a list of explicitly selected file IDs in a drive (for multi-select ZIP download).
 pub fn collect_selected_zip_entries(

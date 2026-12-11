@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub async fn drive_file_versions_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -9,8 +8,11 @@ pub async fn drive_file_versions_page(
     Query(q): Query<DriveQuery>,
 ) -> Response {
     let Some(user) = extract_auth_user(&state, &headers) else {
-        return Redirect::to(&format!("/login?next=/drives/{}/files/{}/versions", drive_id, file_id))
-            .into_response();
+        return Redirect::to(&format!(
+            "/login?next=/drives/{}/files/{}/versions",
+            drive_id, file_id
+        ))
+        .into_response();
     };
     let is_rtl = is_rtl_request(&headers);
     let client_ip = extract_client_ip(&headers, addr);
@@ -19,11 +21,15 @@ pub async fn drive_file_versions_page(
         let Some(drive) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
         };
-        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None)
+        else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
-        let Some((fname, fid, vers)) = db::list_drive_file_versions(&conn, &drive_id, &file_id).unwrap_or(None) else {
-            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id)).into_response();
+        let Some((fname, fid, vers)) =
+            db::list_drive_file_versions(&conn, &drive_id, &file_id).unwrap_or(None)
+        else {
+            return Redirect::to(&format!("/drives/{}?err=file_not_found", drive_id))
+                .into_response();
         };
         (drive, role, fname, fid, vers)
     };
@@ -45,7 +51,6 @@ pub async fn drive_file_versions_page(
     })
 }
 
-
 pub async fn drive_file_version_download_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -59,13 +64,18 @@ pub async fn drive_file_version_download_handler(
         let Some(drive) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
         };
-        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None)
+        else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
         if drive.preview_only && role == DriveRole::ReadOnly {
-            return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id)).into_response();
+            return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id))
+                .into_response();
         }
-        let Some(info) = db::get_drive_file_version_for_download(&conn, &drive_id, &file_id, version_num).unwrap_or(None) else {
+        let Some(info) =
+            db::get_drive_file_version_for_download(&conn, &drive_id, &file_id, version_num)
+                .unwrap_or(None)
+        else {
             return (StatusCode::NOT_FOUND, "Version not found").into_response();
         };
         info
@@ -91,7 +101,6 @@ pub async fn drive_file_version_download_handler(
         .unwrap()
 }
 
-
 pub async fn drive_file_version_rollback_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -105,13 +114,22 @@ pub async fn drive_file_version_rollback_handler(
         return Redirect::to("/drives?err=forbidden").into_response();
     };
     if !role.can_edit() {
-        return Redirect::to(&format!("/drives/{}/files/{}/versions?err=forbidden", drive_id, file_id))
-            .into_response();
+        return Redirect::to(&format!(
+            "/drives/{}/files/{}/versions?err=forbidden",
+            drive_id, file_id
+        ))
+        .into_response();
     }
     match db::rollback_drive_file_version(&conn, &drive_id, &file_id, version_num, user.id) {
-        Ok(true) => Redirect::to(&format!("/drives/{}/files/{}/versions?ok=version_restored", drive_id, file_id))
-            .into_response(),
-        _ => Redirect::to(&format!("/drives/{}/files/{}/versions?err=file_not_found", drive_id, file_id))
-            .into_response(),
+        Ok(true) => Redirect::to(&format!(
+            "/drives/{}/files/{}/versions?ok=version_restored",
+            drive_id, file_id
+        ))
+        .into_response(),
+        _ => Redirect::to(&format!(
+            "/drives/{}/files/{}/versions?err=file_not_found",
+            drive_id, file_id
+        ))
+        .into_response(),
     }
 }

@@ -2,16 +2,16 @@ use crate::{
     auth::{extract_api_user_id, extract_auth_user, extract_client_ip},
     db, events,
     state::AppState,
-    transfer_service::{execute_download, process_multipart_upload, DownloadError, UploadError},
+    transfer_service::{DownloadError, UploadError, execute_download, process_multipart_upload},
 };
 use axum::{
+    Json,
     extract::{ConnectInfo, Multipart, Path, State},
     http::{HeaderMap, StatusCode},
     response::{
-        sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
     },
-    Json,
 };
 use futures_util::stream;
 use rusqlite::params;
@@ -104,19 +104,22 @@ pub async fn upload_transfer(
             })),
         )
             .into_response(),
-        Err(UploadError::EmptyFile) => {
-            json_error(StatusCode::BAD_REQUEST, "Missing 'file' field in multipart upload")
-        }
+        Err(UploadError::EmptyFile) => json_error(
+            StatusCode::BAD_REQUEST,
+            "Missing 'file' field in multipart upload",
+        ),
         Err(UploadError::FileTooLarge(max_mb)) => json_error(
             StatusCode::PAYLOAD_TOO_LARGE,
             format!("Non-video file exceeds max upload limit of {} MB", max_mb),
         ),
-        Err(UploadError::NoRecipients) => {
-            json_error(StatusCode::BAD_REQUEST, "At least one recipient must be selected")
-        }
-        Err(UploadError::NoDepartments) => {
-            json_error(StatusCode::BAD_REQUEST, "At least one department must be selected")
-        }
+        Err(UploadError::NoRecipients) => json_error(
+            StatusCode::BAD_REQUEST,
+            "At least one recipient must be selected",
+        ),
+        Err(UploadError::NoDepartments) => json_error(
+            StatusCode::BAD_REQUEST,
+            "At least one department must be selected",
+        ),
         Err(UploadError::ReadFailed(e)) => json_error(StatusCode::BAD_REQUEST, e),
         Err(UploadError::BlockedMalicious(r)) => json_error(StatusCode::UNSUPPORTED_MEDIA_TYPE, r),
         Err(UploadError::EncryptFailed(e) | UploadError::DiskWriteFailed(e)) => {
@@ -176,19 +179,26 @@ pub async fn download_transfer(
 
     match execute_download(&state, &transfer_id, actor_id, &actor_ip, provided_pin).await {
         Ok(resp) => resp,
-        Err(DownloadError::UnauthorizedUser) => json_error(StatusCode::UNAUTHORIZED, "Active user not found"),
+        Err(DownloadError::UnauthorizedUser) => {
+            json_error(StatusCode::UNAUTHORIZED, "Active user not found")
+        }
         Err(DownloadError::NotFound) => json_error(StatusCode::NOT_FOUND, "Transfer not found"),
         Err(DownloadError::Gone(msg)) => json_error(StatusCode::GONE, msg),
-        Err(DownloadError::Forbidden) => {
-            json_error(StatusCode::FORBIDDEN, "You do not have permission to view this transfer")
+        Err(DownloadError::Forbidden) => json_error(
+            StatusCode::FORBIDDEN,
+            "You do not have permission to view this transfer",
+        ),
+        Err(DownloadError::Locked) => json_error(
+            StatusCode::LOCKED,
+            "Transfer locked due to too many failed PIN attempts",
+        ),
+        Err(DownloadError::InvalidPin) => {
+            json_error(StatusCode::UNAUTHORIZED, "Invalid transfer PIN")
         }
-        Err(DownloadError::Locked) => {
-            json_error(StatusCode::LOCKED, "Transfer locked due to too many failed PIN attempts")
-        }
-        Err(DownloadError::InvalidPin) => json_error(StatusCode::UNAUTHORIZED, "Invalid transfer PIN"),
-        Err(DownloadError::MissingBlob) => {
-            json_error(StatusCode::INTERNAL_SERVER_ERROR, "Encrypted blob missing from vault")
-        }
+        Err(DownloadError::MissingBlob) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Encrypted blob missing from vault",
+        ),
         Err(DownloadError::DecryptFailed(e)) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }
@@ -216,13 +226,17 @@ pub async fn soft_delete_handler(
         Ok(sender_id) if sender_id == actor_id => {
             match db::soft_delete_transfer(&conn, &transfer_id, actor_id, &actor_ip) {
                 Ok(true) => {
-                    Json(serde_json::json!({ "status": "soft_deleted", "id": transfer_id })).into_response()
+                    Json(serde_json::json!({ "status": "soft_deleted", "id": transfer_id }))
+                        .into_response()
                 }
                 Ok(false) => json_error(StatusCode::NOT_FOUND, "Transfer already deleted"),
                 Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
             }
         }
-        Ok(_) => json_error(StatusCode::FORBIDDEN, "Only the sender can soft-delete this transfer"),
+        Ok(_) => json_error(
+            StatusCode::FORBIDDEN,
+            "Only the sender can soft-delete this transfer",
+        ),
         Err(_) => json_error(StatusCode::NOT_FOUND, "Transfer not found"),
     }
 }

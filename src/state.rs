@@ -122,8 +122,8 @@ impl AppConfig {
             .parse()
             .expect("FILEDROP_BIND / FILEDROP_HOST:FILEDROP_PORT must be a valid IP:PORT (e.g. 0.0.0.0:8082)");
 
-        let db_path =
-            cfg_var(&dotenv, "FILEDROP_DB_PATH").unwrap_or_else(|| "storage/filedrop.db".to_string());
+        let db_path = cfg_var(&dotenv, "FILEDROP_DB_PATH")
+            .unwrap_or_else(|| "storage/filedrop.db".to_string());
         let blob_dir = PathBuf::from(
             cfg_var(&dotenv, "FILEDROP_BLOB_DIR").unwrap_or_else(|| "storage/blobs".to_string()),
         );
@@ -167,10 +167,36 @@ pub fn seed_default_users(conn: &Connection) {
     let admin_hash = crypto::hash_pin("Admin@1234").expect("hash admin");
     let user_hash = crypto::hash_pin("FileDrop@123").expect("hash user");
 
-    let _ = db::create_user(conn, "admin", "System Admin", "IT_Systems", "admin", None, &admin_hash);
-    let _ = db::create_user(conn, "ahmed", "Ahmed Sherif", "IT_Systems", "officer", None, &user_hash);
-    let _ = db::create_user(conn, "youssef", "Youssef Ahmed", "Logistics", "user", None, &user_hash);
-    println!("Seeded default accounts: admin / Admin@1234, ahmed / FileDrop@123, youssef / FileDrop@123");
+    let _ = db::create_user(
+        conn,
+        "admin",
+        "System Admin",
+        "IT_Systems",
+        "admin",
+        None,
+        &admin_hash,
+    );
+    let _ = db::create_user(
+        conn,
+        "ahmed",
+        "Ahmed Sherif",
+        "IT_Systems",
+        "officer",
+        None,
+        &user_hash,
+    );
+    let _ = db::create_user(
+        conn,
+        "youssef",
+        "Youssef Ahmed",
+        "Logistics",
+        "user",
+        None,
+        &user_hash,
+    );
+    println!(
+        "Seeded default accounts: admin / Admin@1234, ahmed / FileDrop@123, youssef / FileDrop@123"
+    );
 }
 
 #[cfg(test)]
@@ -181,8 +207,14 @@ mod tests {
     fn test_parse_dotenv_str() {
         let raw = "\n# comment\nFILEDROP_HOST=127.0.0.1\nFILEDROP_PORT=\"9090\"\nexport FILEDROP_MAX_UPLOAD_MB='500'\n";
         let map = parse_dotenv_str(raw);
-        assert_eq!(map.get("FILEDROP_HOST").map(String::as_str), Some("127.0.0.1"));
+        assert_eq!(
+            map.get("FILEDROP_HOST").map(String::as_str),
+            Some("127.0.0.1")
+        );
         assert_eq!(map.get("FILEDROP_PORT").map(String::as_str), Some("9090"));
-        assert_eq!(map.get("FILEDROP_MAX_UPLOAD_MB").map(String::as_str), Some("500"));
+        assert_eq!(
+            map.get("FILEDROP_MAX_UPLOAD_MB").map(String::as_str),
+            Some("500")
+        );
     }
 }

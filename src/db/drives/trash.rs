@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// Lists soft-deleted folders and files in a drive (Recycle Bin).
 pub fn list_drive_trash(
     conn: &Connection,
@@ -46,7 +45,6 @@ pub fn list_drive_trash(
 
     Ok((folders, files))
 }
-
 
 pub fn restore_drive_file(
     conn: &Connection,
@@ -98,7 +96,6 @@ pub fn restore_drive_file(
     }
 }
 
-
 pub fn restore_drive_folder(
     conn: &Connection,
     drive_id: &str,
@@ -133,7 +130,6 @@ pub fn restore_drive_folder(
         Ok(false)
     }
 }
-
 
 /// Returns total active bytes stored in a shared drive (for quota enforcement & progress bar).
 pub fn get_drive_used_bytes(conn: &Connection, drive_id: &str) -> Result<i64> {

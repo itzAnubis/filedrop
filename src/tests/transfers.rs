@@ -106,7 +106,6 @@ async fn test_end_to_end_upload_pin_download_and_archive() {
     let _ = fs::remove_dir_all(temp_dir);
 }
 
-
 #[tokio::test]
 async fn test_session_login_dashboard_and_audit_rbac() {
     let (app, temp_dir) = setup_test_app();
@@ -165,7 +164,6 @@ async fn test_session_login_dashboard_and_audit_rbac() {
 
     let _ = fs::remove_dir_all(temp_dir);
 }
-
 
 #[tokio::test]
 async fn test_per_recipient_view_and_download_tracking() {
@@ -251,7 +249,6 @@ async fn test_per_recipient_view_and_download_tracking() {
 
     let _ = fs::remove_dir_all(temp_dir);
 }
-
 
 #[tokio::test]
 async fn test_all_transfer_visibility_modes_and_isolation() {
@@ -523,7 +520,6 @@ async fn test_all_transfer_visibility_modes_and_isolation() {
 
     let _ = fs::remove_dir_all(temp_dir);
 }
-
 
 #[tokio::test]
 async fn test_pin_lockout_restore_and_exhausted_restore_lifecycle() {

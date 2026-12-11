@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, Result};
+use rusqlite::{Connection, Result, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -255,8 +255,10 @@ pub fn query_audit_logs(
          {}",
         where_sql
     );
-    let count_params: Vec<&dyn rusqlite::ToSql> =
-        param_vals.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let count_params: Vec<&dyn rusqlite::ToSql> = param_vals
+        .iter()
+        .map(|s| s as &dyn rusqlite::ToSql)
+        .collect();
     let total_count: i64 = conn.query_row(&count_sql, count_params.as_slice(), |r| r.get(0))?;
 
     let limit_idx = param_vals.len() + 1;
@@ -272,8 +274,10 @@ pub fn query_audit_logs(
         where_sql, limit_idx, offset_idx
     );
 
-    let mut data_params: Vec<&dyn rusqlite::ToSql> =
-        param_vals.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+    let mut data_params: Vec<&dyn rusqlite::ToSql> = param_vals
+        .iter()
+        .map(|s| s as &dyn rusqlite::ToSql)
+        .collect();
     let lim = limit.max(1);
     let off = offset.max(0);
     data_params.push(&lim);
@@ -309,13 +313,24 @@ mod tests {
     fn test_audit_log_append_only_triggers_and_chain_integrity() {
         let conn = open_db(":memory:").unwrap();
         log_audit_event(&conn, "t1", Some(1), "10.0.0.5", "UPLOAD", "First event").unwrap();
-        log_audit_event(&conn, "t1", Some(2), "10.0.0.6", "DOWNLOAD_OK", "Second event").unwrap();
+        log_audit_event(
+            &conn,
+            "t1",
+            Some(2),
+            "10.0.0.6",
+            "DOWNLOAD_OK",
+            "Second event",
+        )
+        .unwrap();
 
         assert_eq!(verify_audit_chain(&conn).unwrap(), Ok(2));
 
         assert!(
-            conn.execute("UPDATE transfer_audit_logs SET details = 'tampered' WHERE id = 1", [])
-                .is_err()
+            conn.execute(
+                "UPDATE transfer_audit_logs SET details = 'tampered' WHERE id = 1",
+                []
+            )
+            .is_err()
         );
         assert!(
             conn.execute("DELETE FROM transfer_audit_logs WHERE id = 1", [])

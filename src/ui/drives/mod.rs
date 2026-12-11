@@ -8,10 +8,10 @@ pub(crate) use crate::{
 };
 pub(crate) use askama::Template;
 pub(crate) use axum::{
-    extract::{ConnectInfo, Multipart, Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Redirect, Response},
     Form,
+    extract::{ConnectInfo, Multipart, Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
 };
 pub(crate) use chrono::{Duration, Utc};
 pub(crate) use serde::Deserialize;
@@ -347,21 +347,27 @@ fn render_unlock_prompt(
     return_to: String,
     q: DriveQuery,
 ) -> Response {
-    let (is_folder_unlock, target_name, target_previous_name, unlock_action_url, back_url, is_brute_force_locked) =
-        match locked_folder {
-            Some(fld) => {
-                let back = drive_target_url(&drive.id, fld.parent_id.as_deref());
-                let action = format!("/drives/{}/folder/{}/unlock", drive.id, fld.id);
-                (true, fld.name, fld.previous_name, action, back, false)
-            }
-            None => {
-                let action = format!("/drives/{}/unlock", drive.id);
-                let locked = drive.is_locked;
-                let name = drive.name.clone();
-                let prev = drive.previous_name.clone();
-                (false, name, prev, action, "/drives".to_string(), locked)
-            }
-        };
+    let (
+        is_folder_unlock,
+        target_name,
+        target_previous_name,
+        unlock_action_url,
+        back_url,
+        is_brute_force_locked,
+    ) = match locked_folder {
+        Some(fld) => {
+            let back = drive_target_url(&drive.id, fld.parent_id.as_deref());
+            let action = format!("/drives/{}/folder/{}/unlock", drive.id, fld.id);
+            (true, fld.name, fld.previous_name, action, back, false)
+        }
+        None => {
+            let action = format!("/drives/{}/unlock", drive.id);
+            let locked = drive.is_locked;
+            let name = drive.name.clone();
+            let prev = drive.previous_name.clone();
+            (false, name, prev, action, "/drives".to_string(), locked)
+        }
+    };
 
     render_html(DriveUnlockTemplate {
         is_rtl,
@@ -380,7 +386,6 @@ fn render_unlock_prompt(
         flash_err: translate_flash(q.err, is_rtl),
     })
 }
-
 
 mod actions;
 mod admin;

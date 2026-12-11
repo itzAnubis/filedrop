@@ -35,11 +35,13 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
 /// Requests without an `Origin` header (non-browser clients, tests) are allowed.
 pub async fn same_origin(req: Request, next: Next) -> Response {
     let method = req.method().clone();
-    if matches!(method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE)
-        && let Some(origin) = req
-            .headers()
-            .get(header::ORIGIN)
-            .and_then(|value| value.to_str().ok())
+    if matches!(
+        method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    ) && let Some(origin) = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
     {
         let host = req
             .headers()
@@ -49,11 +51,7 @@ pub async fn same_origin(req: Request, next: Next) -> Response {
         let origin_host = origin.split("://").nth(1).unwrap_or(origin);
 
         if host.is_empty() || !origin_host.eq_ignore_ascii_case(host) {
-            return (
-                StatusCode::FORBIDDEN,
-                "Cross-origin request rejected",
-            )
-                .into_response();
+            return (StatusCode::FORBIDDEN, "Cross-origin request rejected").into_response();
         }
     }
 

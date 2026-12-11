@@ -48,7 +48,10 @@ fn test_session_token_epoch_roundtrip_and_expiry() {
         crypto::verify_session_token(&token, 1_900_000_000, &key),
         Some((42, 3))
     );
-    assert_eq!(crypto::verify_session_token(&token, 2_100_000_000, &key), None);
+    assert_eq!(
+        crypto::verify_session_token(&token, 2_100_000_000, &key),
+        None
+    );
     assert_eq!(
         crypto::verify_session_token(&token, 1_900_000_000, &[8u8; 32]),
         None
@@ -59,12 +62,19 @@ fn test_session_token_epoch_roundtrip_and_expiry() {
 fn test_password_change_bumps_session_epoch() {
     let conn = db::open_db(":memory:").unwrap();
     let hash = crypto::hash_pin("old-password").unwrap();
-    let user_id = db::create_user(&conn, "epoch_user", "Epoch User", "IT", "user", None, &hash).unwrap();
+    let user_id =
+        db::create_user(&conn, "epoch_user", "Epoch User", "IT", "user", None, &hash).unwrap();
 
-    let before = db::get_user_by_id(&conn, user_id).unwrap().unwrap().session_epoch;
+    let before = db::get_user_by_id(&conn, user_id)
+        .unwrap()
+        .unwrap()
+        .session_epoch;
     let new_hash = crypto::hash_pin("new-password").unwrap();
     assert!(db::update_user_password(&conn, user_id, &new_hash).unwrap());
-    let after = db::get_user_by_id(&conn, user_id).unwrap().unwrap().session_epoch;
+    let after = db::get_user_by_id(&conn, user_id)
+        .unwrap()
+        .unwrap()
+        .session_epoch;
 
     assert_eq!(after, before + 1);
 }
@@ -73,9 +83,14 @@ fn test_password_change_bumps_session_epoch() {
 fn test_transfer_trash_roundtrip() {
     let conn = db::open_db(":memory:").unwrap();
     let hash = crypto::hash_pin("pass").unwrap();
-    let user_id = db::create_user(&conn, "trash_user", "Trash User", "IT", "user", None, &hash).unwrap();
+    let user_id =
+        db::create_user(&conn, "trash_user", "Trash User", "IT", "user", None, &hash).unwrap();
 
-    db::create_transfer(&conn, &new_transfer("drop_trash", user_id, "blob_trash.enc")).unwrap();
+    db::create_transfer(
+        &conn,
+        &new_transfer("drop_trash", user_id, "blob_trash.enc"),
+    )
+    .unwrap();
     assert!(db::soft_delete_transfer(&conn, "drop_trash", user_id, "127.0.0.1").unwrap());
 
     let trash = db::list_deleted_transfers(&conn, user_id).unwrap();
@@ -83,14 +98,19 @@ fn test_transfer_trash_roundtrip() {
     assert_eq!(trash[0].id, "drop_trash");
 
     assert!(db::restore_deleted_transfer(&conn, "drop_trash", user_id, "127.0.0.1").unwrap());
-    assert!(db::list_deleted_transfers(&conn, user_id).unwrap().is_empty());
+    assert!(
+        db::list_deleted_transfers(&conn, user_id)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn test_sender_vault_pagination() {
     let conn = db::open_db(":memory:").unwrap();
     let hash = crypto::hash_pin("pass").unwrap();
-    let user_id = db::create_user(&conn, "page_user", "Page User", "IT", "user", None, &hash).unwrap();
+    let user_id =
+        db::create_user(&conn, "page_user", "Page User", "IT", "user", None, &hash).unwrap();
 
     for i in 0..3 {
         let id = format!("drop_page_{}", i);
@@ -102,7 +122,11 @@ fn test_sender_vault_pagination() {
     let second = db::list_sender_vault_page(&conn, user_id, 2, 2).unwrap();
     assert_eq!(first.len(), 2);
     assert_eq!(second.len(), 1);
-    assert!(first.iter().all(|item| !second.iter().any(|other| other.id == item.id)));
+    assert!(
+        first
+            .iter()
+            .all(|item| !second.iter().any(|other| other.id == item.id))
+    );
 }
 
 #[tokio::test]
@@ -244,7 +268,10 @@ async fn test_webdav_write_methods_roundtrip() {
         .uri("/dav/davdrive/sub/note.txt")
         .header("Host", "localhost")
         .header("Authorization", auth)
-        .header("Destination", "http://localhost/dav/davdrive/other/note.txt")
+        .header(
+            "Destination",
+            "http://localhost/dav/davdrive/other/note.txt",
+        )
         .extension(connect())
         .body(Body::empty())
         .unwrap();
@@ -327,13 +354,15 @@ async fn test_sse_endpoint_requires_auth_and_streams() {
         .unwrap();
     let sse_resp = app.oneshot(sse).await.unwrap();
     assert_eq!(sse_resp.status(), StatusCode::OK);
-    assert!(sse_resp
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .starts_with("text/event-stream"));
+    assert!(
+        sse_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
 
     let _ = fs::remove_dir_all(temp_dir);
 }

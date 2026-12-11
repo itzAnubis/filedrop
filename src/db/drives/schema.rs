@@ -137,9 +137,18 @@ pub fn init_drive_schema(conn: &Connection) -> Result<()> {
     )?;
 
     // Idempotent migrations for existing databases
-    let _ = conn.execute("ALTER TABLE shared_drives ADD COLUMN previous_name TEXT", []);
-    let _ = conn.execute("ALTER TABLE drive_folders ADD COLUMN previous_name TEXT", []);
-    let _ = conn.execute("ALTER TABLE drive_folders ADD COLUMN password_hash TEXT", []);
+    let _ = conn.execute(
+        "ALTER TABLE shared_drives ADD COLUMN previous_name TEXT",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE drive_folders ADD COLUMN previous_name TEXT",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE drive_folders ADD COLUMN password_hash TEXT",
+        [],
+    );
     let _ = conn.execute(
         "ALTER TABLE drive_file_versions ADD COLUMN is_quarantined INTEGER NOT NULL DEFAULT 0",
         [],
@@ -152,7 +161,10 @@ pub fn init_drive_schema(conn: &Connection) -> Result<()> {
         "ALTER TABLE drive_file_versions ADD COLUMN security_flags TEXT NOT NULL DEFAULT ''",
         [],
     );
-    let _ = conn.execute("ALTER TABLE drive_files ADD COLUMN checked_out_by INTEGER", []);
+    let _ = conn.execute(
+        "ALTER TABLE drive_files ADD COLUMN checked_out_by INTEGER",
+        [],
+    );
     let _ = conn.execute("ALTER TABLE drive_files ADD COLUMN checked_out_at TEXT", []);
     Ok(())
 }

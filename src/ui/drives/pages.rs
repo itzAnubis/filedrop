@@ -58,7 +58,6 @@ pub async fn drives_list_page(
     })
 }
 
-
 pub async fn create_drive_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -130,7 +129,6 @@ pub async fn create_drive_handler(
     Redirect::to(&format!("/drives/{}?ok=drive_created", drive_id)).into_response()
 }
 
-
 pub async fn drive_root_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -141,7 +139,6 @@ pub async fn drive_root_page(
     render_drive_folder(state, headers, addr, drive_id, None, q).await
 }
 
-
 pub async fn drive_folder_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -151,7 +148,6 @@ pub async fn drive_folder_page(
 ) -> Response {
     render_drive_folder(state, headers, addr, drive_id, Some(folder_id), q).await
 }
-
 
 async fn render_drive_folder(
     state: AppState,
@@ -179,13 +175,22 @@ async fn render_drive_folder(
         let cur_fld = if let Some(ref fid) = folder_id {
             match db::get_subfolder_by_id(&conn, &drive_id, fid).unwrap_or(None) {
                 Some(f) => Some(f),
-                None => return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id)).into_response(),
+                None => {
+                    return Redirect::to(&format!("/drives/{}?err=folder_not_found", drive_id))
+                        .into_response();
+                }
             }
         } else {
             None
         };
-        let locked_anc =
-            find_locked_ancestor_folder(&conn, &drive_id, folder_id.as_deref(), user.id, &headers, &state.master_key);
+        let locked_anc = find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        );
         (d, r, cur_fld, locked_anc)
     };
 
@@ -223,13 +228,22 @@ async fn render_drive_folder(
         {
             return StatusCode::NO_CONTENT.into_response();
         }
-        let (bc, flds, fls) = db::list_folder_contents(&conn, &drive_id, folder_id.as_deref())
-            .unwrap_or_default();
+        let (bc, flds, fls) =
+            db::list_folder_contents(&conn, &drive_id, folder_id.as_deref()).unwrap_or_default();
         let all_flds = db::list_all_drive_folders(&conn, &drive_id).unwrap_or_default();
         let evs = db::list_drive_events(&conn, &drive_id, 25).unwrap_or_default();
         let used = db::get_drive_used_bytes(&conn, &drive_id).unwrap_or(0);
         let (tf, tfl) = db::list_drive_trash(&conn, &drive_id).unwrap_or_default();
-        (ver, bc, flds, all_flds, fls, evs, used, tf.len() + tfl.len())
+        (
+            ver,
+            bc,
+            flds,
+            all_flds,
+            fls,
+            evs,
+            used,
+            tf.len() + tfl.len(),
+        )
     };
 
     let file_views = files
@@ -256,7 +270,9 @@ async fn render_drive_folder(
     let can_download = !drive.preview_only || role != DriveRole::ReadOnly;
     let quota_size_display = drive.quota_bytes.map(format_bytes);
     let quota_pct = match drive.quota_bytes {
-        Some(q) if q > 0 => ((used_bytes as f64 / q as f64) * 100.0).round().clamp(0.0, 100.0) as i64,
+        Some(q) if q > 0 => ((used_bytes as f64 / q as f64) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as i64,
         _ => 0,
     };
     let current_user_id = user.id;

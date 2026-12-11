@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// Lists all non-deleted transfers belonging to a thread (chronological order, like an email chain)
 /// that the given user is authorized to see.
 pub fn list_thread_transfers(

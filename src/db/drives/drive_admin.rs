@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub fn rename_shared_drive(
     conn: &Connection,
     drive_id: &str,
@@ -44,12 +43,7 @@ pub fn rename_shared_drive(
     Ok(true)
 }
 
-
-pub fn delete_shared_drive(
-    conn: &Connection,
-    drive_id: &str,
-    actor_user_id: i64,
-) -> Result<bool> {
+pub fn delete_shared_drive(conn: &Connection, drive_id: &str, actor_user_id: i64) -> Result<bool> {
     let old_name: Option<String> = conn
         .query_row(
             "SELECT name FROM shared_drives WHERE id = ?1 AND is_archived = 0",

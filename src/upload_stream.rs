@@ -48,8 +48,8 @@ pub async fn stream_field_to_blob(
     let max_bytes = max_upload_mb as i64 * 1024 * 1024;
 
     let temp_path: PathBuf = blob_dir.join(format!("upload_{}.tmp", Uuid::new_v4()));
-    let mut file = File::create(&temp_path)
-        .map_err(|err| StreamUploadError::Disk(err.to_string()))?;
+    let mut file =
+        File::create(&temp_path).map_err(|err| StreamUploadError::Disk(err.to_string()))?;
     let mut encryptor = stream_crypto::StreamEncryptor::new(&mut file, master_key)
         .map_err(|err| StreamUploadError::Encrypt(err.to_string()))?;
 

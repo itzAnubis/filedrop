@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub fn get_command_stats(conn: &Connection) -> Result<CommandStats> {
     sync_archived_transfers(conn)?;
     let (total_transfers, active_transfers, archived_transfers, revoked_transfers, total_downloads, total_bytes) =
@@ -34,7 +33,6 @@ pub fn get_command_stats(conn: &Connection) -> Result<CommandStats> {
     })
 }
 
-
 pub fn list_top_senders(conn: &Connection, limit: i64) -> Result<Vec<TopSenderStat>> {
     let mut stmt = conn.prepare(
         "SELECT u.username, u.full_name, u.department,
@@ -60,7 +58,6 @@ pub fn list_top_senders(conn: &Connection, limit: i64) -> Result<Vec<TopSenderSt
     })?;
     rows.collect()
 }
-
 
 pub fn list_department_stats(conn: &Connection) -> Result<Vec<DepartmentStat>> {
     let mut stmt = conn.prepare(
@@ -96,12 +93,14 @@ pub fn list_department_stats(conn: &Connection) -> Result<Vec<DepartmentStat>> {
 
     let mut out: Vec<DepartmentStat> = agg
         .into_values()
-        .map(|(department, users, files_sent, total_downloads)| DepartmentStat {
-            department,
-            user_count: users.len() as i64,
-            files_sent,
-            total_downloads,
-        })
+        .map(
+            |(department, users, files_sent, total_downloads)| DepartmentStat {
+                department,
+                user_count: users.len() as i64,
+                files_sent,
+                total_downloads,
+            },
+        )
         .collect();
     out.sort_by(|a, b| {
         b.files_sent
@@ -111,7 +110,6 @@ pub fn list_department_stats(conn: &Connection) -> Result<Vec<DepartmentStat>> {
     });
     Ok(out)
 }
-
 
 /// Computes disk usage & breakdown across active, archived, and soft-deleted/revoked transfers.
 pub fn get_storage_breakdown(conn: &Connection, blob_dir: &Path) -> Result<StorageBreakdown> {
@@ -204,7 +202,6 @@ pub fn get_storage_breakdown(conn: &Connection, blob_dir: &Path) -> Result<Stora
     })
 }
 
-
 /// Removes encrypted blob files from disk for soft-deleted/revoked (and optionally expired) transfers
 /// older than `older_than_days`, while preserving all DB records and audit logs.
 /// Returns `(purged_files_count, freed_bytes)`.
@@ -248,7 +245,9 @@ pub fn purge_old_blobs(
 
     for (tid, blob_name, recorded_size) in candidates {
         let path = blob_dir.join(&blob_name);
-        let disk_size = fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(recorded_size);
+        let disk_size = fs::metadata(&path)
+            .map(|m| m.len() as i64)
+            .unwrap_or(recorded_size);
         let removed_ok = match fs::remove_file(&path) {
             Ok(()) => true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,

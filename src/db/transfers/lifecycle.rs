@@ -75,7 +75,6 @@ pub fn create_transfer(conn: &Connection, input: &NewTransfer) -> Result<()> {
     Ok(())
 }
 
-
 /// Marks any expired or download-exhausted transfers as ARCHIVED for recipients.
 pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
     let mut stmt = conn.prepare(
@@ -121,7 +120,6 @@ pub fn sync_archived_transfers(conn: &Connection) -> Result<usize> {
     Ok(updated)
 }
 
-
 pub fn revoke_transfer(
     conn: &Connection,
     transfer_id: &str,
@@ -149,7 +147,6 @@ pub fn revoke_transfer(
         Ok(false)
     }
 }
-
 
 pub fn archive_transfer(
     conn: &Connection,
@@ -179,7 +176,6 @@ pub fn archive_transfer(
         Ok(false)
     }
 }
-
 
 pub fn restore_transfer(
     conn: &Connection,
@@ -223,12 +219,8 @@ pub fn restore_transfer(
     }
 }
 
-
 /// Lists transfers soft-deleted by their sender (the transfer recycle bin).
-pub fn list_deleted_transfers(
-    conn: &Connection,
-    sender_id: i64,
-) -> Result<Vec<TrashTransferItem>> {
+pub fn list_deleted_transfers(conn: &Connection, sender_id: i64) -> Result<Vec<TrashTransferItem>> {
     let mut stmt = conn.prepare(
         "SELECT id, original_filename, mime_type, file_size_bytes, deleted_at, expires_at,
                 download_count, max_downloads
@@ -250,7 +242,6 @@ pub fn list_deleted_transfers(
     })?;
     rows.collect()
 }
-
 
 /// Restores a soft-deleted transfer from the recycle bin.
 pub fn restore_deleted_transfer(
@@ -280,7 +271,6 @@ pub fn restore_deleted_transfer(
         Ok(false)
     }
 }
-
 
 pub fn soft_delete_transfer(
     conn: &Connection,

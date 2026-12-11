@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// Returns an O(1) monotonic state version for transfer tables based on the audit log tail.
 pub fn get_transfers_state_version(conn: &Connection) -> i64 {
     conn.query_row(
@@ -10,4 +9,3 @@ pub fn get_transfers_state_version(conn: &Connection) -> i64 {
     )
     .unwrap_or(0)
 }
-

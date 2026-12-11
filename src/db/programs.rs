@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, OptionalExtension, Result};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -241,7 +241,10 @@ pub fn list_all_program_folder_options(conn: &Connection) -> Result<Vec<ProgramF
     Ok(out)
 }
 
-pub fn soft_delete_program_folder(conn: &Connection, folder_id: &str) -> Result<Option<Option<String>>> {
+pub fn soft_delete_program_folder(
+    conn: &Connection,
+    folder_id: &str,
+) -> Result<Option<Option<String>>> {
     let parent_id: Option<Option<String>> = conn
         .query_row(
             "SELECT parent_id FROM program_folders WHERE id = ?1 AND deleted_at IS NULL",
@@ -335,9 +338,7 @@ pub fn list_programs_filtered(
         _ => "p.title COLLATE NOCASE ASC",
     };
 
-    let cat_clean = category_filter
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let cat_clean = category_filter.map(str::trim).filter(|s| !s.is_empty());
 
     let sql = format!(
         "SELECT p.id, p.folder_id, p.title, p.category, p.version, p.description,

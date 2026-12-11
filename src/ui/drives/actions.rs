@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub async fn drive_file_move_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -30,7 +29,6 @@ pub async fn drive_file_move_handler(
     }
 }
 
-
 pub async fn drive_file_checkout_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -50,11 +48,12 @@ pub async fn drive_file_checkout_handler(
         return Redirect::to(&format!("{}?err=forbidden", redirect_to)).into_response();
     }
     match db::checkout_drive_file(&conn, &drive_id, &file_id, user.id) {
-        Ok(Ok(())) => Redirect::to(&format!("{}?ok=file_checked_out_ok", redirect_to)).into_response(),
+        Ok(Ok(())) => {
+            Redirect::to(&format!("{}?ok=file_checked_out_ok", redirect_to)).into_response()
+        }
         _ => Redirect::to(&format!("{}?err=file_checked_out", redirect_to)).into_response(),
     }
 }
-
 
 pub async fn drive_file_checkin_handler(
     State(state): State<AppState>,

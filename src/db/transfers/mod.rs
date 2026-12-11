@@ -1,5 +1,5 @@
 pub(crate) use super::audit::log_audit_event;
-pub(crate) use rusqlite::{params, Connection, Result};
+pub(crate) use rusqlite::{Connection, Result, params};
 pub(crate) use serde::Serialize;
 pub(crate) use std::collections::{BTreeMap, HashSet};
 pub(crate) use std::fs;
@@ -84,15 +84,13 @@ pub fn department_matches(target_department: Option<&str>, user_dept: &str) -> b
         return false;
     };
     let user_depts = crate::db::parse_departments(user_dept);
-    raw.split([',', '\u{060C}'])
-        .map(str::trim)
-        .any(|target| {
-            let target_lower = target.to_lowercase();
-            !target.is_empty()
-                && user_depts
-                    .iter()
-                    .any(|ud| ud.to_lowercase() == target_lower)
-        })
+    raw.split([',', '\u{060C}']).map(str::trim).any(|target| {
+        let target_lower = target.to_lowercase();
+        !target.is_empty()
+            && user_depts
+                .iter()
+                .any(|ud| ud.to_lowercase() == target_lower)
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,7 +167,11 @@ pub struct StorageBreakdown {
 impl StorageBreakdown {
     pub fn display_bytes(&self, bytes: &i64, is_rtl: &bool) -> String {
         if *bytes <= 0 {
-            return if *is_rtl { "0 ك.ب".to_string() } else { "0 KB".to_string() };
+            return if *is_rtl {
+                "0 ك.ب".to_string()
+            } else {
+                "0 KB".to_string()
+            };
         }
         format_size(*bytes, *is_rtl)
     }

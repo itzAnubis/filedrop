@@ -1,6 +1,5 @@
 use super::*;
 
-
 // ============================================================================
 // Pure-Rust ZIP Builder (Stored method 0 + CRC32 + UTF-8 filenames)
 // ============================================================================
@@ -20,14 +19,16 @@ fn crc32_bytes(data: &[u8]) -> u32 {
     !crc
 }
 
-
 pub fn build_zip_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central_dir = Vec::new();
     let mut used_names = std::collections::HashSet::new();
 
     for (raw_name, data) in entries {
-        let mut name = raw_name.replace('\\', "/").trim_start_matches('/').to_string();
+        let mut name = raw_name
+            .replace('\\', "/")
+            .trim_start_matches('/')
+            .to_string();
         if name.is_empty() {
             name = "file.bin".to_string();
         }
@@ -46,36 +47,36 @@ pub fn build_zip_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
 
         // Local file header (30 bytes + filename)
         out.extend_from_slice(&0x0403_4B50u32.to_le_bytes()); // signature
-        out.extend_from_slice(&20u16.to_le_bytes());          // version needed
-        out.extend_from_slice(&0x0800u16.to_le_bytes());      // flags: UTF-8 filename (bit 11)
-        out.extend_from_slice(&0u16.to_le_bytes());           // compression: 0 (Stored)
-        out.extend_from_slice(&0u16.to_le_bytes());           // mod time
-        out.extend_from_slice(&0u16.to_le_bytes());           // mod date
+        out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0x0800u16.to_le_bytes()); // flags: UTF-8 filename (bit 11)
+        out.extend_from_slice(&0u16.to_le_bytes()); // compression: 0 (Stored)
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod date
         out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());           // compressed size
-        out.extend_from_slice(&size.to_le_bytes());           // uncompressed size
+        out.extend_from_slice(&size.to_le_bytes()); // compressed size
+        out.extend_from_slice(&size.to_le_bytes()); // uncompressed size
         out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());           // extra len
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra len
         out.extend_from_slice(name_bytes);
         out.extend_from_slice(data);
 
         // Central directory entry (46 bytes + filename)
         central_dir.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
-        central_dir.extend_from_slice(&20u16.to_le_bytes());  // version made by
-        central_dir.extend_from_slice(&20u16.to_le_bytes());  // version needed
+        central_dir.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central_dir.extend_from_slice(&20u16.to_le_bytes()); // version needed
         central_dir.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 flag
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // Stored
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // mod time
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // mod date
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // Stored
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // mod date
         central_dir.extend_from_slice(&crc.to_le_bytes());
         central_dir.extend_from_slice(&size.to_le_bytes());
         central_dir.extend_from_slice(&size.to_le_bytes());
         central_dir.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // extra len
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // comment len
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // disk start
-        central_dir.extend_from_slice(&0u16.to_le_bytes());   // internal attrs
-        central_dir.extend_from_slice(&0u32.to_le_bytes());   // external attrs
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // comment len
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // disk start
+        central_dir.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        central_dir.extend_from_slice(&0u32.to_le_bytes()); // external attrs
         central_dir.extend_from_slice(&local_offset.to_le_bytes());
         central_dir.extend_from_slice(name_bytes);
     }
@@ -98,8 +99,11 @@ pub fn build_zip_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-
-fn stream_zip_entries(state: &AppState, zip_name: &str, entries: Vec<db::DriveZipEntry>) -> Response {
+fn stream_zip_entries(
+    state: &AppState,
+    zip_name: &str,
+    entries: Vec<db::DriveZipEntry>,
+) -> Response {
     let mut decrypted = Vec::with_capacity(entries.len());
     for entry in entries {
         let path = state.blob_dir.join(&entry.stored_blob_name);
@@ -123,7 +127,6 @@ fn stream_zip_entries(state: &AppState, zip_name: &str, entries: Vec<db::DriveZi
         .unwrap()
 }
 
-
 pub async fn drive_zip_root_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -132,7 +135,6 @@ pub async fn drive_zip_root_handler(
     drive_zip_folder_inner(state, headers, drive_id, None).await
 }
 
-
 pub async fn drive_zip_folder_handler(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -140,7 +142,6 @@ pub async fn drive_zip_folder_handler(
 ) -> Response {
     drive_zip_folder_inner(state, headers, drive_id, Some(folder_id)).await
 }
-
 
 async fn drive_zip_folder_inner(
     state: AppState,
@@ -156,17 +157,29 @@ async fn drive_zip_folder_inner(
         let Some(drive) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
         };
-        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None)
+        else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
         if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
             return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
         }
         if drive.preview_only && role == DriveRole::ReadOnly {
-            return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id)).into_response();
+            return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id))
+                .into_response();
         }
-        if find_locked_ancestor_folder(&conn, &drive_id, folder_id.as_deref(), user.id, &headers, &state.master_key).is_some() {
-            return Redirect::to(&drive_target_url(&drive_id, folder_id.as_deref())).into_response();
+        if find_locked_ancestor_folder(
+            &conn,
+            &drive_id,
+            folder_id.as_deref(),
+            user.id,
+            &headers,
+            &state.master_key,
+        )
+        .is_some()
+        {
+            return Redirect::to(&drive_target_url(&drive_id, folder_id.as_deref()))
+                .into_response();
         }
         let zname = if let Some(ref fid) = folder_id {
             db::get_subfolder_by_id(&conn, &drive_id, fid)
@@ -184,7 +197,6 @@ async fn drive_zip_folder_inner(
     let _ = (drive, role);
     stream_zip_entries(&state, &zip_name, entries)
 }
-
 
 pub async fn drive_zip_selected_handler(
     State(state): State<AppState>,
@@ -210,16 +222,19 @@ pub async fn drive_zip_selected_handler(
         let Some(drive) = db::get_drive_by_id(&conn, &drive_id).unwrap_or(None) else {
             return Redirect::to("/drives?err=drive_not_found").into_response();
         };
-        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None) else {
+        let Some(role) = db::resolve_user_drive_role(&conn, &drive_id, &user).unwrap_or(None)
+        else {
             return Redirect::to("/drives?err=forbidden").into_response();
         };
         if !is_drive_unlocked(&drive, user.id, &headers, &state.master_key) {
             return Redirect::to(&format!("/drives/{}", drive_id)).into_response();
         }
         if drive.preview_only && role == DriveRole::ReadOnly {
-            return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id)).into_response();
+            return Redirect::to(&format!("/drives/{}?err=preview_only_drive", drive_id))
+                .into_response();
         }
-        let entries = db::collect_selected_zip_entries(&conn, &drive_id, &file_ids).unwrap_or_default();
+        let entries =
+            db::collect_selected_zip_entries(&conn, &drive_id, &file_ids).unwrap_or_default();
         (format!("{}_selected", drive.name), entries)
     };
     stream_zip_entries(&state, &zip_name, entries)
