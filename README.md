@@ -14,6 +14,9 @@ Prebuilt Windows x64 bundle: [GitHub Releases](https://github.com/itzAnubis/file
 
 The bundle contains `filedrop.exe`, deployment scripts, `.env.example`, and a quickstart. It never contains `master.key`, `key.json`, or `storage/` — `install-service.ps1` generates a unique key on first run, and `filedrop key protect` wraps it with the machine TPM or DPAPI.
 
+> [!NOTE]
+> The published `v0.1.0` bundle predates `filedrop key protect`. Build from the current `master` to use TPM/DPAPI key protection; the next release bundle will include it.
+
 ---
 
 ## Key Capabilities

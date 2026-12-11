@@ -2,13 +2,15 @@
 setlocal
 cd /d "%~dp0"
 
-if not exist "master.key" (
-    echo [ERROR] master.key not found! Run install-service.ps1 first.
+set "FILEDROP_MASTER_KEY="
+if exist "master.key" (
+    set /p FILEDROP_MASTER_KEY=<master.key
+) else if not exist "key.json" (
+    echo [ERROR] No master key found. Run install-service.ps1, then filedrop.exe key protect.
     pause
     exit /b 1
 )
 
-set /p FILEDROP_MASTER_KEY=<master.key
 set FILEDROP_BIND=0.0.0.0:8082
 
 echo Starting FileDrop Vault and Caddy HTTPS Proxy (https://transfer.lan)...
