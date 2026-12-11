@@ -1,10 +1,10 @@
 use crate::{api::json_error, crypto, db, state::AppState, ui::render_html};
 use askama::Template;
 use axum::{
-    extract::{ConnectInfo, Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Redirect, Response},
     Form,
+    extract::{ConnectInfo, Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
 };
 use chrono::{Duration, Utc};
 use serde::Deserialize;
@@ -89,7 +89,10 @@ pub fn matches_bound_ip(bound_ip_pattern: &str, client_ip: &str) -> bool {
 
 fn clean_ip_str(raw: &str) -> String {
     let s = raw.trim();
-    if let Some(v4) = s.strip_prefix("::ffff:").or_else(|| s.strip_prefix("::FFFF:")) {
+    if let Some(v4) = s
+        .strip_prefix("::ffff:")
+        .or_else(|| s.strip_prefix("::FFFF:"))
+    {
         return v4.to_string();
     }
     if let Ok(IpAddr::V6(v6)) = s.parse::<IpAddr>()
@@ -206,12 +209,7 @@ fn detect_local_host_lan_ip_and_mac() -> (Option<String>, Option<String>) {
             let chosen_ip = select_preferred_ip(candidates_ip);
             let chosen_mac = chosen_ip
                 .as_ref()
-                .and_then(|ip| {
-                    mac_cache()
-                        .lock()
-                        .ok()
-                        .and_then(|c| c.get(ip).cloned())
-                })
+                .and_then(|ip| mac_cache().lock().ok().and_then(|c| c.get(ip).cloned()))
                 .or(first_mac);
             (chosen_ip, chosen_mac)
         })
@@ -273,8 +271,8 @@ pub fn resolve_mac_for_ip(client_ip: &str) -> Option<String> {
             for line in text.lines() {
                 if line.contains(ip) {
                     for token in line.split_whitespace() {
-                        let cleaned =
-                            token.trim_matches(|c: char| c == '(' || c == ')' || c == '[' || c == ']');
+                        let cleaned = token
+                            .trim_matches(|c: char| c == '(' || c == ')' || c == '[' || c == ']');
                         if let Some(mac) = normalize_mac_address(cleaned) {
                             if let Ok(mut cache) = mac_cache().lock() {
                                 cache.insert(ip.to_string(), mac.clone());
@@ -390,7 +388,8 @@ pub fn extract_auth_user(state: &AppState, headers: &HeaderMap) -> Option<db::Us
 
     if let Some(token) = get_cookie(headers, "filedrop_session") {
         let now = Utc::now().timestamp();
-        if let Some((uid, session_epoch)) = crypto::verify_session_token(&token, now, &state.master_key)
+        if let Some((uid, session_epoch)) =
+            crypto::verify_session_token(&token, now, &state.master_key)
             && let Ok(Some(user)) = db::get_user_by_id(&conn, uid)
             && user.is_active
             && user.session_epoch == session_epoch
@@ -404,12 +403,10 @@ pub fn extract_auth_user(state: &AppState, headers: &HeaderMap) -> Option<db::Us
         .get("X-User-Id")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<i64>().ok())
+        && let Ok(Some(user)) = db::get_user_by_id(&conn, uid)
+        && user.is_active
     {
-        if let Ok(Some(user)) = db::get_user_by_id(&conn, uid) {
-            if user.is_active {
-                return Some(user);
-            }
-        }
+        return Some(user);
     }
 
     None
@@ -435,7 +432,10 @@ pub async fn switch_language(Path(code): Path<String>, headers: HeaderMap) -> Re
         .header(header::LOCATION, redirect_to)
         .header(
             header::SET_COOKIE,
-            format!("filedrop_lang={}; Path=/; Max-Age=31536000; SameSite=Lax", lang),
+            format!(
+                "filedrop_lang={}; Path=/; Max-Age=31536000; SameSite=Lax",
+                lang
+            ),
         )
         .body(axum::body::Body::empty())
         .unwrap()
